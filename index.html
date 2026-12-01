@@ -90,7 +90,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v3.7</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v3.8</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -546,9 +546,28 @@ function bankOff(){try{return JSON.parse(localStorage.getItem("qa-bank-off")||"[
 function enabledBank(){const off=new Set(bankOff());return BANK.filter(q=>!off.has(q.source))}
 function renderBankChecks(){const box=$("#bankCheckList");if(!box)return;const off=new Set(bankOff());const groups=bankSources();box.innerHTML=groups.length?groups.map((g,i)=>`<label style="display:flex;align-items:center;gap:8px;margin:6px 0;font-size:15px"><input type="checkbox" data-idx="${i}" ${off.has(g.source)?"":"checked"} style="width:auto"> ${esc(g.source)}（${g.count} 题）</label>`).join(""):`<p class="muted">暂无题库。</p>`;
 box.querySelectorAll("input[type=checkbox]").forEach(cb=>cb.onchange=()=>{const src=bankSources()[+cb.dataset.idx].source;let off=bankOff();if(cb.checked)off=off.filter(x=>x!==src);else if(!off.includes(src))off.push(src);localStorage.setItem("qa-bank-off",JSON.stringify(off));updateBankUI()})}
+// v3.8: 先看题型再搜——照片里的题型标签（单选题/多选题/判断题）决定
+// 只在对应的题库里找，判断题再也不会被认成选择题。
+function detectType(q){
+const m=q.match(/(单项选择|多项选择|单选|多选|判断)题/);
+if(m)return m[1]==="单项选择"||m[1]==="单选"?"单选题":m[1]==="多项选择"||m[1]==="多选"?"多选题":"判断题";
+const lines=q.split("\n").slice(0,3);
+for(const ln of lines){const t=ln.trim();if(t==="单选"||t==="单选题")return "单选题";if(t==="多选"||t==="多选题")return "多选题";if(t==="判断"||t==="判断题")return "判断题";}
+return null;
+}
+function normType(t){
+if(!t)return null;
+if(/单项选择|单选/.test(t))return "单选题";
+if(/多项选择|多选/.test(t))return "多选题";
+if(/判断/.test(t))return "判断题";
+return null;
+}
 function searchLocal(q){
 const a=norm(q);
-const pool=enabledBank();
+let pool=enabledBank();
+// v3.8: 认出题型就只搜该型；该型在库里一道都没有时才放开全库搜。
+const t=detectType(q);
+if(t){const sub=pool.filter(it=>normType(it.type)===t);if(sub.length)pool=sub;}
 const ocrOpts=parseOptionsFromText(q);
 const fast=[];
 for(const item of pool){const b=norm(item.question);if(a.includes(b)&&b.length>=6)fast.push(item);else if(b.includes(a)&&a.length>=6)fast.push(item)}
@@ -568,11 +587,12 @@ return `<div class="opt ${showAnswer&&isAns?"correct":""}"><b>${esc(k)}.</b> ${e
 }
 function resultCard(q, hits, source){
 const best=hits[0];
+const dt=detectType(q);
 const box=document.createElement("div");box.className="card";
 if(!best||best.score<settings().th){
 box.innerHTML=`<h2>本地题库没找到 <span class="badge warn">最高相似度 ${best?best.score:"0"}</span></h2>
 <p class="qtext">${esc(q.slice(0,200))}</p>
-<p class="small">当前已勾选题库共 ${enabledBank().length} 题 · 比对用的题干：${esc(extractStem(q)||q.slice(0,60))}</p>
+<p class="small">当前已勾选题库共 ${enabledBank().length} 题${dt?` · 已按 ${dt} 搜索`:""} · 比对用的题干：${esc(extractStem(q)||q.slice(0,60))}</p>
 <p class="muted">题库里没有这题，正在自动去网上找答案…</p>
 <div class="onlineBox" style="margin-top:10px"><p class="muted">正在网上找答案…</p></div>`;
 }else{
