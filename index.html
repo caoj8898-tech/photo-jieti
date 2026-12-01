@@ -53,14 +53,24 @@ label{display:block;font-size:13px;color:var(--muted);margin:10px 0 5px}
 .progress i{display:block;height:100%;background:var(--green);width:0%;transition:width.2s}
 .opt{padding:11px 12px;border:1px solid var(--line);border-radius:12px;margin:7px 0;background:#0f141c}
 .opt.correct{border:2px solid #22c55e;background:#052e16}
-.opt.correct b{color:#4ade80}
+.opt b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;border:1px solid var(--line);margin-right:8px;font-size:14px;font-weight:800}
+.opt.correct b{background:#22c55e;border-color:#22c55e;color:#04140a}
+.opt.correct b{color:#04140a}
 .opt.wrongpick{border-color:var(--red)}
 .badge{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;background:#052e16;color:#4ade80;border:1px solid #14532d}
 .badge.warn{background:#451a03;color:#fbbf24;border-color:#78350f}
 .badge.online{background:#172554;color:#93c5fd;border-color:#1e40af}
-.answer-bar{display:flex;align-items:center;justify-content:space-between;background:linear-gradient(135deg,#052e16,#14532d);border:2px solid #22c55e;border-radius:16px;padding:12px 18px;margin:14px 0}
-.answer-bar span:first-child{font-size:20px;font-weight:800;color:#bbf7d0}
-.answer-big{font-size:36px;font-weight:900;color:#4ade80;line-height:1}
+.type-badge{display:inline-block;background:#2563eb;color:#fff;font-size:12px;font-weight:800;padding:3px 9px;border-radius:6px;margin-bottom:8px}
+.seg{display:flex;background:var(--card2);border-radius:99px;padding:4px;gap:4px;margin:14px 0}
+.seg-btn{flex:1;border:0;background:transparent;color:var(--muted);padding:10px 0;border-radius:99px;font-size:15px;font-weight:700}
+.seg-btn.active{background:var(--card);color:var(--text);box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.ans-title{font-size:20px;font-weight:900;color:#4ade80;margin:12px 0 6px}
+.ans-big{font-size:46px;font-weight:900;color:var(--text);line-height:1.1}
+.ans-opt{font-size:17px;font-weight:700;color:var(--muted)}
+.explain-sec{border-top:1px solid var(--line);margin-top:8px;padding-top:4px}
+.explain-text{font-size:15px;line-height:1.7;white-space:pre-wrap}
+.ask-box{border-top:1px solid var(--line);margin-top:14px;padding-top:4px}
+.answer-big{font-size:46px;font-weight:900;color:var(--text);line-height:1.1}
 .qtext{font-size:16px;line-height:1.7;white-space:pre-wrap}
 .kv{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
 .kv:last-child{border-bottom:0}
@@ -79,7 +89,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v1.9</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v2.0</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -356,6 +366,19 @@ return entries.map(([k,v])=>{
 const isAns=ans.includes(k)||(ans==="对"&&k==="A")||(ans==="错"&&k==="B");
 return `<div class="opt ${showAnswer&&isAns?"correct":""}"><b>${esc(k)}.</b> ${esc(v)} ${showAnswer&&isAns?' <span class="badge">✓ 答案</span>':""}</div>`}).join("");
 }
+function saveFeedback(item,good){const f=JSON.parse(localStorage.getItem("qa-feedback")||"[]");f.unshift({q:item.question,a:item.answer,good,t:new Date().toLocaleString()});localStorage.setItem("qa-feedback",JSON.stringify(f.slice(0,100)));toast(good?"感谢反馈":"已记录，会改进匹配")}
+function toggleWrong(item,btn){const w=JSON.parse(localStorage.getItem("qa-wrong")||"[]");const i=w.findIndex(x=>x.question===item.question);if(i>=0){w.splice(i,1);btn.textContent="＋ 加错题本";toast("已移出错题本")}else{w.unshift({question:item.question,answer:item.answer,options:item.options,type:item.type,t:new Date().toLocaleString()});btn.textContent="✓ 已在错题本";toast("已加入错题本")}localStorage.setItem("qa-wrong",JSON.stringify(w.slice(0,200)))}
+async function askTeacher(item,query,box){
+const s=settings();
+if(!s.key){toast("请先在设置里填 API Key 才能问 AI 老师");return}
+box.innerHTML=`<p class="muted">AI老师正在讲…</p>`;
+try{
+const r=await fetch(s.base+"/chat/completions",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+s.key},body:JSON.stringify({model:s.model,messages:[{role:"system",content:"你是AI老师，只讲这道题，不讲别的。回答简短，只讲关键点。"}, {role:"user",content:"题目："+item.question+"\n答案："+(item.answer||"")+"\n学生问题："+query}],temperature:0.2})});
+if(!r.ok)throw new Error("接口返回 "+r.status);
+const j=await r.json();const txt=j.choices?.[0]?.message?.content||"";
+box.innerHTML=`<p class="explain-text">${esc(txt).replace(/\n/g,"<br>")}</p>`;
+}catch(e){box.innerHTML=`<p class="muted">问 AI 老师失败：${esc(e.message)}</p>`}
+}
 function resultCard(q, hits, source){
 const best=hits[0];
 const box=document.createElement("div");box.className="card";
@@ -368,10 +391,26 @@ box.innerHTML=`<h2>本地题库没找到 <span class="badge warn">最高相似�
 }else{
 const item=best.item;
 const ansText=item.answer||"";
-box.innerHTML=`<h2>找到答案 <span class="badge">相似度 ${best.score}</span> <span class="badge">${esc(item.type||"")}</span> <span class="small">${esc(item.source||"")}</span></h2>
+const ansLetters=ansText.toUpperCase().replace(/[^A-H]/g,"");
+const correctOptText=ansLetters.split("").map(L=>(item.options||{})[L]).filter(Boolean).join("；");
+const inWrong=(JSON.parse(localStorage.getItem("qa-wrong")||"[]")).some(x=>x.question===item.question);
+box.innerHTML=`<span class="type-badge">${esc(item.type||"单选")}</span>
 <p class="qtext">${esc(item.question)}</p>${optHtml(item,true)}
-<div class="answer-bar"><span>答案</span><span class="answer-big">${esc(ansText)}</span></div>
-<p class="small">来源：${source} · 识别文字与题库原文有出入时，以上题原文和答案为准。</p>`;
+<div class="seg"><button class="seg-btn active" data-mode="fast">极速解题</button><button class="seg-btn" data-mode="deep">深度解题</button></div>
+<div class="ans-title">✦ 答案</div>
+<div class="ans-big">${esc(ansText)}${correctOptText?` <span class="ans-opt">${esc(correctOptText)}</span>`:""}</div>
+<div class="explain-sec hidden"><div class="ans-title">解析</div><p class="explain-text">${item.explain?esc(item.explain):"本题暂无解析。"}</p></div>
+<div class="row" style="margin-top:14px"><button class="btn secondary" data-act="good">👍 满意</button><button class="btn secondary" data-act="bad">👎 不满意</button></div>
+<div class="row"><button class="btn" data-act="retake">📷 再拍一题</button><button class="btn secondary" data-act="wrong">${inWrong?"✓ 已在错题本":"＋ 加错题本"}</button></div>
+<div class="ask-box"><div class="ans-title" style="font-size:17px">AI老师1v1讲解</div><div class="row"><input type="text" placeholder="本题有不懂，随时问我" style="flex:1"><button class="btn" data-act="ask" style="width:auto">问</button></div><div class="ask-res"></div></div>
+<p class="small">来源：${source} · 相似度 ${best.score}</p>`;
+const segBtns=box.querySelectorAll(".seg-btn");const expSec=box.querySelector(".explain-sec");
+segBtns.forEach(b=>b.onclick=()=>{segBtns.forEach(x=>x.classList.remove("active"));b.classList.add("active");expSec.classList.toggle("hidden",b.dataset.mode==="fast")});
+box.querySelector('[data-act="good"]').onclick=e=>{saveFeedback(item,true);e.target.disabled=true;box.querySelector('[data-act="bad"]').disabled=true};
+box.querySelector('[data-act="bad"]').onclick=e=>{saveFeedback(item,false);e.target.disabled=true;box.querySelector('[data-act="good"]').disabled=true};
+box.querySelector('[data-act="retake"]').onclick=()=>{retake();window.scrollTo({top:0,behavior:"smooth"})};
+box.querySelector('[data-act="wrong"]').onclick=e=>toggleWrong(item,e.target);
+box.querySelector('[data-act="ask"]').onclick=()=>{const inp=box.querySelector(".ask-box input");const query=inp.value.trim();if(!query){toast("先输入你的问题");return}askTeacher(item,query,box.querySelector(".ask-res"))};
 }
 return box;
 }
@@ -423,7 +462,7 @@ const r=await fetch(s.base+"/chat/completions",{method:"POST",headers:{"Content-
 if(!r.ok) throw new Error("接口返回 "+r.status+"，请检查 Key / 地址 / 余额");
 const j=await r.json(); let txt=j.choices?.[0]?.message?.content||"";
 let parsed=null; try{parsed=JSON.parse(txt.slice(txt.indexOf("{"),txt.lastIndexOf("}")+1))}catch(e){}
-if(parsed&&parsed.answer){container.innerHTML=`<h3>联网 AI 答案 <span class="badge online">联网</span></h3>${optHtml({options:parsed.options||{},answer:parsed.answer},true)}<div class="answer-bar"><span>答案</span><span class="answer-big">${esc(parsed.answer)}</span></div><p class="small">AI 答案仅供参考，请以题库 / 官方答案为准。</p>`}
+if(parsed&&parsed.answer){const al=String(parsed.answer).toUpperCase().replace(/[^A-H]/g,"");const ot=al.split("").map(L=>(parsed.options||{})[L]).filter(Boolean).join("；");container.innerHTML=`<h3>联网 AI 答案 <span class="badge online">联网</span></h3>${optHtml({options:parsed.options||{},answer:parsed.answer},true)}<div class="ans-title">✦ 答案</div><div class="ans-big">${esc(parsed.answer)}${ot?` <span class="ans-opt">${esc(ot)}</span>`:""}</div><p class="small">AI 答案仅供参考，请以题库 / 官方答案为准。</p>`}
 else container.innerHTML=`<h3>联网 AI 回答 <span class="badge online">联网</span></h3><pre>${esc(txt)}</pre>`;
 }catch(e){container.innerHTML=`<p class="muted">联网解题失败：${esc(e.message)}。请检查网络和设置，或用网页搜索。</p>`}
 }
