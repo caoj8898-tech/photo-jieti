@@ -90,7 +90,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v3.8</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v3.9</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -280,6 +280,11 @@ const lines=s.split("\n");
 let i=0;
 while(i<lines.length&&/模拟考试|第\s*\d+\s*\/\s*\d+\s*题|^\s*(单选|多选|判断)题\s*$|一次\s*\d+\s*题|各随机\s*\d+\s*题/.test(lines[i]))i++;
 if(i>0)s=lines.slice(i).join("\n");
+// v3.9: 再去掉末尾的页面按钮文字（"下一题""退出本次考试"）——选项字母
+// 认丢时题干切不到选项，末尾拖着这几个字，字数就对不上了。
+const tlines=s.split("\n");
+while(tlines.length&&/^\s*(下一题|上一题|退出本次考试|再来\s*\d+\s*题|回首页)\s*$/.test(tlines[tlines.length-1]))tlines.pop();
+if(tlines.length)s=tlines.join("\n");
 const m=s.search(/\n\s*[A-D][.、．\s]/);
 if(m>0)s=s.slice(0,m);
 else{const m2=s.search(/(^|\n)\s*[A-D][\u4e00-\u9fa5]/);if(m2>0)s=s.slice(0,m2);else{const bm=s.search(/（\s*）\s*[。．\n]|\(\s*\)\s*[。．\n]/);if(bm>0)s=s.slice(0,bm+2)}}
@@ -307,12 +312,6 @@ const ch=chunkScore(a,b);
 if(ch>=0.5)best=Math.max(best,Math.round((0.55+0.45*ch)*100)/100);
 const words=[...new Set(b.match(/[\u4e00-\u9fa5]{4,}/g)||[])];
 if(words.length){const kw=words.filter(w=>a.includes(w)).length/words.length;if(kw>=0.5)best=Math.max(best,Math.round((0.5+0.4*kw)*100)/100)}
-// v3.6: 双向覆盖——候选题目必须占到拍到的题干的大部分（反过来也一样）。
-// 只共享一个书名号的短题，再也不能靠"被包含"拿高分。
-if(core.length>=6){
-const lenCov=Math.min(core.length,b.length)/Math.max(core.length,b.length);
-best=Math.min(best,Math.round((0.1+0.9*lenCov)*100)/100);
-}
 // v3.6: 选项对不上就是另一道题——拍到的选项必须和候选的选项对得上。
 if(bankItem&&bankItem.options){
 const oo=ocrOpts||parseOptionsFromText(q);
@@ -328,6 +327,14 @@ if(entries.length>=2){
 const hit=entries.filter(([,v])=>bestWindowDice(v,a)>=0.6).length;
 if(hit/entries.length>=0.75)best=Math.max(best,0.95);
 }
+}
+// v3.9: 字数门（最后把关）——拍到的题干和候选题目的字数要对得上，
+// 差超过一成就不算同一道题：不能多字也不能少字。OCR 错字不改字数，
+// 只有丢字/多字才拉开差距，所以这个门槛只拦真正对不上的题。
+if(core.length>=6){
+const lenCov=Math.min(core.length,b.length)/Math.max(core.length,b.length);
+if(lenCov<0.9)best=Math.min(best,0.5);
+else best=Math.min(best,Math.round((0.1+0.9*lenCov)*100)/100);
 }
 return best;
 }
