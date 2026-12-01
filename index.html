@@ -52,13 +52,15 @@ label{display:block;font-size:13px;color:var(--muted);margin:10px 0 5px}
 .progress{height:8px;background:#0f141c;border-radius:99px;overflow:hidden;margin:8px 0}
 .progress i{display:block;height:100%;background:var(--green);width:0%;transition:width.2s}
 .opt{padding:11px 12px;border:1px solid var(--line);border-radius:12px;margin:7px 0;background:#0f141c}
-.opt.correct{border-color:var(--green);background:#052e16}
+.opt.correct{border:2px solid #22c55e;background:#052e16}
 .opt.correct b{color:#4ade80}
 .opt.wrongpick{border-color:var(--red)}
 .badge{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;background:#052e16;color:#4ade80;border:1px solid #14532d}
 .badge.warn{background:#451a03;color:#fbbf24;border-color:#78350f}
 .badge.online{background:#172554;color:#93c5fd;border-color:#1e40af}
-.answer-big{font-size:20px;font-weight:900;color:#4ade80}
+.answer-bar{display:flex;align-items:center;justify-content:space-between;background:linear-gradient(135deg,#052e16,#14532d);border:2px solid #22c55e;border-radius:16px;padding:12px 18px;margin:14px 0}
+.answer-bar span:first-child{font-size:20px;font-weight:800;color:#bbf7d0}
+.answer-big{font-size:36px;font-weight:900;color:#4ade80;line-height:1}
 .qtext{font-size:16px;line-height:1.7;white-space:pre-wrap}
 .kv{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
 .kv:last-child{border-bottom:0}
@@ -357,7 +359,7 @@ const item=best.item;
 const ansText=item.answer||"";
 box.innerHTML=`<h2>找到答案 <span class="badge">相似度 ${best.score}</span> <span class="badge">${esc(item.type||"")}</span> <span class="small">${esc(item.source||"")}</span></h2>
 <p class="qtext">${esc(item.question)}</p>${optHtml(item,true)}
-<p>答案：<span class="answer-big">${esc(ansText)}</span></p>${item.explain?`<p class="muted">解析：${esc(item.explain)}</p>`:""}
+<div class="answer-bar"><span>答案</span><span class="answer-big">${esc(ansText)}</span></div>
 <p class="small">来源：${source} · 识别文字与题库原文有出入时，以上题原文和答案为准。</p>`;
 }
 return box;
@@ -405,12 +407,12 @@ const s=settings();
 container.innerHTML=`<p class="muted">正在联网 AI 解题…</p>`;
 if(!s.key){container.innerHTML=`<p class="muted">未填 API Key，无法调用 AI。请到“设置”里填 Key，或点网页搜索。</p><div class="row"><button class="btn secondary" onclick="window.open('https://www.bing.com/search?q='+encodeURIComponent(${JSON.stringify(q.slice(0,80))}),'_blank')">Bing 搜索</button><button class="btn secondary" onclick="window.open('https://www.google.com/search?q='+encodeURIComponent(${JSON.stringify(q.slice(0,80))}),'_blank')">Google 搜索</button></div>`;return}
 try{
-const r=await fetch(s.base+"/chat/completions",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+s.key},body:JSON.stringify({model:s.model,messages:[{role:"system",content:"你是一个搜题助手。只根据题目作答，先给选项，再给答案字母，最后给一句话解析。返回 JSON：{\"options\":{\"A\":\"…\"},\"answer\":\"B\",\"explain\":\"…\"}。不确定的地方要说不确定。"},
+const r=await fetch(s.base+"/chat/completions",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+s.key},body:JSON.stringify({model:s.model,messages:[{role:"system",content:"你是一个搜题助手。只根据题目作答，先给选项，再给答案字母，不要解析。返回 JSON：{\"options\":{\"A\":\"…\"},\"answer\":\"B\"}。不确定的地方要说不确定。"},
 {role:"user",content:q}],temperature:0.2})});
 if(!r.ok) throw new Error("接口返回 "+r.status+"，请检查 Key / 地址 / 余额");
 const j=await r.json(); let txt=j.choices?.[0]?.message?.content||"";
 let parsed=null; try{parsed=JSON.parse(txt.slice(txt.indexOf("{"),txt.lastIndexOf("}")+1))}catch(e){}
-if(parsed&&parsed.answer){container.innerHTML=`<h3>联网 AI 答案 <span class="badge online">联网</span></h3>${optHtml({options:parsed.options||{},answer:parsed.answer},true)}<p>答案：<span class="answer-big">${esc(parsed.answer)}</span></p><p class="muted">${esc(parsed.explain||"")}</p><p class="small">AI 答案仅供参考，请以题库 / 官方答案为准。</p>`}
+if(parsed&&parsed.answer){container.innerHTML=`<h3>联网 AI 答案 <span class="badge online">联网</span></h3>${optHtml({options:parsed.options||{},answer:parsed.answer},true)}<div class="answer-bar"><span>答案</span><span class="answer-big">${esc(parsed.answer)}</span></div><p class="small">AI 答案仅供参考，请以题库 / 官方答案为准。</p>`}
 else container.innerHTML=`<h3>联网 AI 回答 <span class="badge online">联网</span></h3><pre>${esc(txt)}</pre>`;
 }catch(e){container.innerHTML=`<p class="muted">联网解题失败：${esc(e.message)}。请检查网络和设置，或用网页搜索。</p>`}
 }
