@@ -92,7 +92,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v2.1</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v2.2</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -180,6 +180,12 @@ footer button.active{color:#4ade80;font-weight:800}
 
 <!-- ============ 设置页 ============ -->
 <section id="page-settings" class="hidden">
+<div class="card">
+<h2>本地题库</h2>
+<label><input type="checkbox" id="setLocalFirst" style="width:auto"> 本地题库优先</label>
+<p class="muted">勾选时先在本地题库找答案，找不到再联网；取消勾选时先联网找答案（联网关了或没网时仍用本地题库）。</p>
+<p class="small" id="bankCountLine">本地题库加载中…</p>
+</div>
 <div class="card">
 <h2>联网解题设置</h2>
 <p class="muted">离线题库没匹配到（相似度低于阈值）时，才会走联网。默认关闭，不填 Key 不会联网传任何内容。</p>
@@ -303,7 +309,7 @@ localStorage.setItem("qa-builtin-bank","done");return true;
 }catch(e){return false}
 }
 async function loadBank(){BANK=await dbAll();if(!BANK.length){BANK=DEMO.map((d,i)=>({id:"demo_"+i,question:d.q,options:d.o,answer:d.a,type:d.t,source:"内置演示"}));await dbPutMany(BANK)}await seedBuiltin();updateBankUI()}
-function updateBankUI(){$("#bankCount").textContent=BANK.length+" 题";$("#bankMeta").textContent="共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，内置题库 "+BANK.filter(q=>q.source==="内置题库").length+" 题，导入 "+BANK.filter(q=>q.source!=="内置演示"&&q.source!=="内置题库").length+" 题）";$("#bankTime").textContent=localStorage.getItem("qa-last-import")||"—";const il=$("#importLast");if(il)il.textContent=localStorage.getItem("qa-last-import-result")||"—";const w=$("#xlsxWarn");if(w)w.classList.toggle("hidden",typeof XLSX!=="undefined")}
+function updateBankUI(){const bc=$("#bankCountLine");if(bc)bc.textContent="本地题库共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，内置题库 "+BANK.filter(q=>q.source==="内置题库").length+" 题，导入 "+BANK.filter(q=>q.source!=="内置演示"&&q.source!=="内置题库").length+" 题）";$("#bankCount").textContent=BANK.length+" 题";$("#bankMeta").textContent="共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，内置题库 "+BANK.filter(q=>q.source==="内置题库").length+" 题，导入 "+BANK.filter(q=>q.source!=="内置演示"&&q.source!=="内置题库").length+" 题）";$("#bankTime").textContent=localStorage.getItem("qa-last-import")||"—";const il=$("#importLast");if(il)il.textContent=localStorage.getItem("qa-last-import-result")||"—";const w=$("#xlsxWarn");if(w)w.classList.toggle("hidden",typeof XLSX!=="undefined")}
 /* ================= 导航 / 联网状态 ================= */
 $$("footer button").forEach(b=>b.onclick=()=>{$$("footer button").forEach(x=>x.classList.remove("active"));b.classList.add("active");["search","bank","history","settings"].forEach(p=>$("#page-"+p).classList.toggle("hidden",p!==b.dataset.page));if(b.dataset.page==="history")renderHistory();if(b.dataset.page==="search"&&!stream)startCam({silent:true})});
 function netState(){const on=navigator.onLine;const p=$("#netPill");p.textContent=on?"● 在线":"● 离线";p.className="pill "+(on?"on":"off")}
@@ -349,7 +355,7 @@ $("#btnOcrAgain").onclick=()=>{if(lastBlob)runOCR(lastBlob);else toast("请先�
 $("#btnClearText").onclick=()=>{$("#ocrText").value="";$("#resultBox").innerHTML=""};
 $("#btnPaste").onclick=async()=>{try{$("#ocrText").value=await navigator.clipboard.readText();toast("已粘贴")}catch(e){toast("请长按输入框粘贴")}};
 /* ================= 搜题：本地优先，联网兜底 ================= */
-function settings(){return{online:localStorage.getItem("qa-online")!=="0",base:(localStorage.getItem("qa-base")||"https://api.deepseek.com/v1").replace(/\/$/,""),key:localStorage.getItem("qa-key")||"",model:localStorage.getItem("qa-model")||"deepseek-chat",th:parseFloat(localStorage.getItem("qa-th")||"0.55")}}
+function settings(){return{localFirst:localStorage.getItem("qa-local-first")!=="0",online:localStorage.getItem("qa-online")!=="0",base:(localStorage.getItem("qa-base")||"https://api.deepseek.com/v1").replace(/\/$/,""),key:localStorage.getItem("qa-key")||"",model:localStorage.getItem("qa-model")||"deepseek-chat",th:parseFloat(localStorage.getItem("qa-th")||"0.55")}}
 function splitQuestions(text){
 if(curMode()==="single")return [text.trim()].filter(Boolean);
 const parts=text.split(/\n\s*(?=\d{1,3}[.、．]\s*)/).map(s=>s.trim()).filter(s=>s.length>4);
@@ -403,12 +409,14 @@ const qs=splitQuestions(text||$("#ocrText").value);
 if(!qs.length||qs.join("").length<4)return toast("题目文字太短，先拍照或输入题目");
 const box=$("#resultBox");box.innerHTML="";
 const all=[];
+const s=settings();
 for(const q of qs){
-const hits=searchLocal(q);
+// 本地题库优先（设置里可关）：勾选时先搜本地；不勾选时先联网，联网关了或没网时仍用本地
+let hits=[];
+if(s.localFirst||!s.online||!navigator.onLine) hits=searchLocal(q);
 box.appendChild(resultCard(q,hits,"本地题库"));
 all.push({q,hit:hits[0]?{question:hits[0].item.question,answer:hits[0].item.answer,score:hits[0].score}:null});
 // 自动联网兜底：本地没匹配到、联网开着、在线时自动网上找答案（有 Key 走 AI，没 Key 走网页搜索）
-const s=settings();
 if(s.online&&navigator.onLine&&(!hits[0]||hits[0].score<s.th)){
 const card=box.lastElementChild; const ob=card.querySelector(".onlineBox");
 if(ob){if(s.key)await onlineSolve(q,ob);else await webSearchAuto(q,ob)}
@@ -560,8 +568,8 @@ const kws=raw.split(/[\s,，、]+/).map(k=>norm(k)).filter(k=>k.length>=2);
 const hits=BANK.map(item=>{const n=norm(item.question);const m=kws.filter(k=>n.includes(k)).length;return{item,score:kws.length?m/kws.length:0}}).filter(h=>h.score>0).sort((a,b)=>b.score-a.score).slice(0,5);
 box.innerHTML=hits.length?hits.map(h=>`<p class="small">${esc(h.item.question)} <b>答案 ${esc(h.item.answer||"—")}</b></p>`).join(""):`<p class="muted">题库里没找到含“${esc(raw)}”的题。题库共 ${BANK.length} 题（导入 ${BANK.filter(q=>q.source!=="内置演示").length} 题）。</p>`};
 /* ================= 设置 ================= */
-function loadSettings(){$("#setOnline").checked=settings().online;$("#setBaseUrl").value=settings().base;$("#setApiKey").value=settings().key;$("#setModel").value=settings().model;$("#setThreshold").value=settings().th}
-$("#btnSaveSettings").onclick=()=>{localStorage.setItem("qa-online",$("#setOnline").checked?"1":"0");localStorage.setItem("qa-base",$("#setBaseUrl").value.trim());localStorage.setItem("qa-key",$("#setApiKey").value.trim());localStorage.setItem("qa-model",$("#setModel").value.trim());localStorage.setItem("qa-th",$("#setThreshold").value);toast("设置已保存（只存本机）")};
+function loadSettings(){$("#setLocalFirst").checked=settings().localFirst;$("#setOnline").checked=settings().online;$("#setBaseUrl").value=settings().base;$("#setApiKey").value=settings().key;$("#setModel").value=settings().model;$("#setThreshold").value=settings().th}
+$("#btnSaveSettings").onclick=()=>{localStorage.setItem("qa-local-first",$("#setLocalFirst").checked?"1":"0");localStorage.setItem("qa-online",$("#setOnline").checked?"1":"0");localStorage.setItem("qa-base",$("#setBaseUrl").value.trim());localStorage.setItem("qa-key",$("#setApiKey").value.trim());localStorage.setItem("qa-model",$("#setModel").value.trim());localStorage.setItem("qa-th",$("#setThreshold").value);toast("设置已保存（只存本机）")};
 /* ================= 启动 ================= */
 loadBank();loadSettings();
 if(!camTried){camTried=true;startCam({silent:true}).then(ok=>{if(ok){getWorker().catch(()=>{})}})}
