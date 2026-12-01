@@ -90,7 +90,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v3.5</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v3.6</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -251,7 +251,10 @@ function dice(a,b){if(!a.size||!b.size)return 0;let n=0;for(const x of a)if(b.ha
 function lcsLen(a,b){let best=0;const dp=new Array(b.length+1).fill(0);for(let i=1;i<=a.length;i++){let prev=0;for(let j=1;j<=b.length;j++){const t=dp[j];if(a[i-1]===b[j-1])dp[j]=prev+1;else dp[j]=Math.max(dp[j],dp[j-1]);best=Math.max(best,dp[j]);prev=t}}return best}
 function similarity(q, cand){
 const a=norm(q), b=norm(cand); if(!a||!b) return 0;
-if(b.includes(a)&&a.length>=6) return 0.98; if(a.includes(b)&&b.length>=6) return 0.97;
+// v3.6: 包含是单向的——短文本是长文本的子串，不等于两者接近；只有当它
+// 占了长文本的大部分时，才算高分，否则按占比折算。
+if(b.includes(a)&&a.length>=6){const r=a.length/b.length;return r>=0.9?0.98:Math.round((0.5+0.4*r)*100)/100;}
+if(a.includes(b)&&b.length>=6){const r=b.length/a.length;return r>=0.9?0.97:Math.round((0.5+0.4*r)*100)/100;}
 const d=dice(bigrams(a),bigrams(b));
 const l=lcsLen(a,b)/Math.max(a.length,b.length);
 const kw=[...new Set(a.match(/[\u4e00-\u9fa5]{2,}/g)||[])].filter(w=>b.includes(w)).length;
@@ -271,6 +274,12 @@ return false;
 function cleanOCRText(t){return (t||"").split("\n").map(x=>x.trim()).filter(x=>x&&!isJunkLine(x)).join("\n")}
 function extractStem(t){
 let s=cleanOCRText(t);
+// v3.6: 先去掉开头的页面装饰行（模拟考试标题、"第 5 / 10 题"、题型标签、
+// "一次 1 题…"说明），题干从题目本身开始算。
+const lines=s.split("\n");
+let i=0;
+while(i<lines.length&&/模拟考试|第\s*\d+\s*\/\s*\d+\s*题|^\s*(单选|多选|判断)题\s*$|一次\s*\d+\s*题|各随机\s*\d+\s*题/.test(lines[i]))i++;
+if(i>0)s=lines.slice(i).join("\n");
 const m=s.search(/\n\s*[A-D][.、．\s]/);
 if(m>0)s=s.slice(0,m);
 else{const m2=s.search(/(^|\n)\s*[A-D][\u4e00-\u9fa5]/);if(m2>0)s=s.slice(0,m2)}
@@ -284,20 +293,44 @@ let total=0,hit=0;
 for(let i=0;i+8<=b.length;i+=6){total++;if(a.includes(b.slice(i,i+8)))hit++}
 return total?hit/total:0;
 }
-function matchScore(q,bankQ){
+function matchScore(q,bankQ,bankItem,ocrOpts){
 const a=norm(q),b=norm(bankQ);
 if(!a||!b)return 0;
-if(a.includes(b)&&b.length>=6)return 0.97;
-if(b.includes(a)&&a.length>=6)return 0.98;
 const stem=extractStem(q);
 const core=norm(stem);
-let best=similarity(q,bankQ);
+let best=0;
+if(a.includes(b)&&b.length>=6)best=0.97;
+if(b.includes(a)&&a.length>=6)best=Math.max(best,0.98);
+best=Math.max(best,similarity(q,bankQ));
 if(core.length>=6)best=Math.max(best,similarity(stem,bankQ));
 const ch=chunkScore(a,b);
 if(ch>=0.5)best=Math.max(best,Math.round((0.55+0.45*ch)*100)/100);
 const words=[...new Set(b.match(/[\u4e00-\u9fa5]{4,}/g)||[])];
 if(words.length){const kw=words.filter(w=>a.includes(w)).length/words.length;if(kw>=0.5)best=Math.max(best,Math.round((0.5+0.4*kw)*100)/100)}
+// v3.6: 双向覆盖——候选题目必须占到拍到的题干的大部分（反过来也一样）。
+// 只共享一个书名号的短题，再也不能靠"被包含"拿高分。
+if(core.length>=6){
+const lenCov=Math.min(core.length,b.length)/Math.max(core.length,b.length);
+best=Math.min(best,Math.round((0.1+0.9*lenCov)*100)/100);
+}
+// v3.6: 选项对不上就是另一道题——拍到的选项必须和候选的选项对得上。
+if(bankItem&&bankItem.options){
+const oo=ocrOpts||parseOptionsFromText(q);
+const om=optionMatch(oo,bankItem.options);
+if(om!==null&&Object.keys(oo).length>=2)best=Math.min(best,Math.round((0.4+0.6*om)*100)/100);
+}
 return best;
+}
+function optionMatch(ocrOpts,candOpts){
+const letters=Object.keys(ocrOpts||{}).filter(k=>candOpts&&candOpts[k]);
+if(!letters.length)return null;
+let hit=0;
+for(const k of letters){
+const a=norm(ocrOpts[k]),b=norm(candOpts[k]);
+if(!a||!b)continue;
+if(a.includes(b)||b.includes(a)||dice(bigrams(a),bigrams(b))>=0.6)hit++;
+}
+return hit/letters.length;
 }
 function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 /* ================= 存储：IndexedDB ================= */
@@ -500,10 +533,13 @@ box.querySelectorAll("input[type=checkbox]").forEach(cb=>cb.onchange=()=>{const 
 function searchLocal(q){
 const a=norm(q);
 const pool=enabledBank();
+const ocrOpts=parseOptionsFromText(q);
 const fast=[];
-for(const item of pool){const b=norm(item.question);if(a.includes(b)&&b.length>=6)fast.push({item,score:0.97});else if(b.includes(a)&&a.length>=6)fast.push({item,score:0.98})}
-if(fast.length)return fast.slice(0,3);
-const scored=pool.map(item=>({item,score:matchScore(q,item.question)})).sort((a,b)=>b.score-a.score);
+for(const item of pool){const b=norm(item.question);if(a.includes(b)&&b.length>=6)fast.push(item);else if(b.includes(a)&&a.length>=6)fast.push(item)}
+// v3.6: 只被"包含"不算匹配——短题也可能只共享一个书名号。把快速命中的
+// 候选也过一遍完整打分再排队，排第一的才是答案。
+if(fast.length)return fast.map(item=>({item,score:matchScore(q,item.question,item,ocrOpts)})).sort((x,y)=>y.score-x.score).slice(0,3);
+const scored=pool.map(item=>({item,score:matchScore(q,item.question,item,ocrOpts)})).sort((x,y)=>y.score-x.score);
 return scored.slice(0,3);
 }
 function optHtml(item,showAnswer){
@@ -528,7 +564,7 @@ const item=best.item;
 const ansText=item.answer||"";
 const ansLetters=ansText.toUpperCase().replace(/[^A-H]/g,"");
 const correctOptText=ansLetters.split("").map(L=>(item.options||{})[L]).filter(Boolean).join("；");
-box.innerHTML=`<span class="type-badge">${esc(item.type||"单选")}</span>
+box.innerHTML=`<span class="type-badge">${esc(item.type||"单选")}</span> <span class="small">相似度 ${best.score}</span>
 <p class="qtext">${esc(item.question)}</p>${optHtml(item,true)}
 <div class="seg"><button class="seg-btn active" data-mode="fast">极速解题</button><button class="seg-btn" data-mode="deep">深度解题</button></div>
 <div class="ans-title">✦ 答案</div>
