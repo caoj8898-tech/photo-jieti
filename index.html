@@ -98,7 +98,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v3.1</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v3.2</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -354,14 +354,25 @@ updateFrameShape();
 function curMode(){return document.querySelector(".modebar button.active").dataset.mode}
 /* ================= 相机 ================= */
 let stream=null, torchOn=false, lastBlob=null;
-async function startCam(opts){const silent=opts&&opts.silent;try{if(stream)return true;stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment",width:{ideal:1920},height:{ideal:1440}},audio:false});const v=$("#video");v.srcObject=stream;v.classList.remove("hidden");$("#previewImg").classList.add("hidden");$("#btnRetake").classList.add("hidden");$("#camError").classList.add("hidden");$("#camStartHint").classList.add("hidden");$("#frameHint").style.display="block";await v.play();return true}catch(e){stream=null;$("#camError").classList.remove("hidden");$("#camStartHint").classList.remove("hidden");if(!silent){toast("相机打不开：请用 HTTPS 打开并允许相机权限");alert("相机无法开启："+e.message+"\n\n可以改用下方相册选图，或直接粘贴题目文字搜题。")}return false}}
+async function startCam(opts){const silent=opts&&opts.silent;try{if(stream)return true;stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment",width:{ideal:1920},height:{ideal:1440}},audio:false});const v=$("#video");v.srcObject=stream;v.classList.remove("hidden");$("#previewImg").classList.add("hidden");$("#btnRetake").classList.add("hidden");$("#camError").classList.add("hidden");$("#camStartHint").classList.add("hidden");$("#frameHint").style.display="block";await v.play();return true}catch(e){stream=null;$("#camError").classList.remove("hidden");$("#camStartHint").classList.remove("hidden");if(!silent){toast("相机打不开：请用 HTTPS 打开并允许相机权限")}return false}}
 function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$("#video").classList.add("hidden")}
 async function retake(){clearPhotoZoom();const v=$("#video");$("#previewImg").classList.add("hidden");$("#btnRetake").classList.add("hidden");v.classList.remove("hidden");if(!stream)await startCam();else await v.play()}
-$("#btnRetake").onclick=retake;$("#previewImg").onclick=()=>togglePhotoZoom();$("#camError").onclick=()=>startCam();$("#camBox").onclick=e=>{if(!stream)startCam()};
+$("#btnRetake").onclick=retake;$("#previewImg").onclick=()=>togglePhotoZoom();$("#camError").onclick=()=>startCam();$("#camStartHint").onclick=e=>{e.stopPropagation();startCam()};
 $("#btnGallery").onclick=()=>$("#filePhoto").click();
 $("#btnTorch").onclick=async()=>{if(!stream)return toast("请先开启相机");const tr=stream.getVideoTracks()[0];try{const cap=tr.getCapabilities();if(!cap.torch)return toast("这台手机不支持手电筒");torchOn=!torchOn;await tr.applyConstraints({advanced:[{torch:torchOn}]});toast(torchOn?"手电筒已开":"手电筒已关")}catch(e){toast("手电筒不可用")}};
+// 把取景框在画面里的位置换算成视频像素（预览是 object-fit:cover），拍照只截框里的部分
+function frameCropRect(videoW,videoH,elemW,elemH,frame){
+if(!videoW||!videoH||!elemW||!elemH||!frame||frame.width<=0||frame.height<=0)return null;
+const s0=Math.max(elemW/videoW,elemH/videoH);
+const ox=(elemW-videoW*s0)/2,oy=(elemH-videoH*s0)/2;
+let x0=(frame.left-ox)/s0,y0=(frame.top-oy)/s0,x1=x0+frame.width/s0,y1=y0+frame.height/s0;
+x0=Math.max(0,x0);y0=Math.max(0,y0);x1=Math.min(videoW,x1);y1=Math.min(videoH,y1);
+const sw=x1-x0,sh=y1-y0;
+if(sw<200||sh<200)return null;
+return{sx:Math.round(x0),sy:Math.round(y0),sw:Math.round(sw),sh:Math.round(sh)};
+}
 let busy=false;
-function snap(){const v=$("#video");if(busy)return;if(!v.srcObject||v.readyState<2){toast("相机还没打开，正在帮你开…");startCam();return}busy=true;const sh=$("#btnShutter");sh.disabled=true;const c=document.createElement("canvas");const fw=v.videoWidth, fh=v.videoHeight;c.width=fw;c.height=fh;const ctx=c.getContext("2d");ctx.drawImage(v,0,0);c.toBlob(b=>{lastBlob=b;showPreview(b);$("#btnRetake").classList.remove("hidden");const rb=$("#resultBox");rb.innerHTML='<div class="card"><h2>正在识别题目…</h2><p class="muted">已拍照，正在本地识别文字，识别完会自动搜题，不用再点。</p><div class="progress"><i style="width:30%"></i></div></div>';rb.scrollIntoView({behavior:"smooth"});runOCR(b).finally(()=>{busy=false;sh.disabled=false})},"image/jpeg",0.92)}
+function snap(){const v=$("#video");if(busy)return;if(!v.srcObject||v.readyState<2){toast("相机还没打开，正在帮你开…");startCam();return}busy=true;const sh=$("#btnShutter");sh.disabled=true;const c=document.createElement("canvas");const fw=v.videoWidth, fh=v.videoHeight;const ctx=c.getContext("2d");let crop=null;try{const fr=$("#frameHint").getBoundingClientRect(),vr=v.getBoundingClientRect();crop=frameCropRect(fw,fh,vr.width,vr.height,{left:fr.left-vr.left+6,top:fr.top-vr.top+6,width:fr.width-12,height:fr.height-12})}catch(e){}if(crop){c.width=crop.sw;c.height=crop.sh;ctx.drawImage(v,crop.sx,crop.sy,crop.sw,crop.sh,0,0,crop.sw,crop.sh)}else{c.width=fw;c.height=fh;ctx.drawImage(v,0,0);}c.toBlob(b=>{lastBlob=b;showPreview(b);$("#btnRetake").classList.remove("hidden");const rb=$("#resultBox");rb.innerHTML='<div class="card"><h2>正在识别题目…</h2><p class="muted">已拍照，只识别框里的题目，识别完会自动搜题，不用再点。</p><div class="progress"><i style="width:30%"></i></div></div>';rb.scrollIntoView({behavior:"smooth"});runOCR(b).finally(()=>{busy=false;sh.disabled=false})},"image/jpeg",0.92)}
 function showPreview(blob){clearPhotoZoom();const url=URL.createObjectURL(blob);const img=$("#previewImg");img.src=url;img.classList.remove("hidden");$("#video").classList.add("hidden");$("#camStartHint").classList.add("hidden")}
 $("#btnShutter").onclick=snap;
 $("#filePhoto").onchange=e=>{const f=e.target.files[0];if(!f)return;lastBlob=f;showPreview(f);runOCR(f);e.target.value=""};
@@ -369,14 +380,27 @@ $("#filePhoto").onchange=e=>{const f=e.target.files[0];if(!f)return;lastBlob=f;s
 let workerP=null;
 function getWorker(){if(!workerP){workerP=(async()=>{const w=await Tesseract.createWorker("chi_sim+eng",1,{logger:m=>{if(m.status==="recognizing text"){const p=Math.round(m.progress*100);$("#ocrProg").style.width=p+"%";$("#ocrStatus").textContent="识别中 "+p+"%…"}else if(m.status) $("#ocrStatus").textContent="加载识别模型："+m.status+" "+(m.progress?Math.round(m.progress*100)+"%":"")}});await w.setParameters({tessedit_pageseg_mode:"6"});return w})()}return workerP}
 function fitSize(w,h,max){if(Math.max(w,h)<=max)return[w,h];const k=max/Math.max(w,h);return[Math.round(w*k),Math.round(h*k)]}
+// 灰度 + 对比度拉伸：拍屏幕常发灰/反光，拉一下黑白再给 Tesseract；已够清晰的图片原样不动
+function enhanceImageData(d){
+const a=d.data,n=a.length/4;
+const lum=new Uint8Array(n);
+for(let i=0;i<n;i++){const o=i*4;lum[i]=Math.round(0.299*a[o]+0.587*a[o+1]+0.114*a[o+2])}
+const hist=new Uint32Array(256);
+for(let i=0;i<n;i++)hist[lum[i]]++;
+let lo=0,hi=255,cum=0;const t1=n*0.01,t99=n*0.99;
+for(let v=0;v<256;v++){cum+=hist[v];if(lo===0&&cum>=t1)lo=v;if(cum>=t99){hi=v;break}}
+if(hi-lo<24)return;
+const scale=255/(hi-lo);
+for(let i=0;i<n;i++){const o=i*4;let g=(lum[i]-lo)*scale;g=g<0?0:g>255?255:g;a[o]=a[o+1]=a[o+2]=g}
+}
 async function downscaleBlob(blob,maxDim){
 try{
 const url=URL.createObjectURL(blob);
 const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=url});
 const [w,h]=fitSize(img.naturalWidth,img.naturalHeight,maxDim);
-if(w===img.naturalWidth&&h===img.naturalHeight){URL.revokeObjectURL(url);return blob}
 const c=document.createElement("canvas");c.width=w;c.height=h;
-c.getContext("2d").drawImage(img,0,0,w,h);
+const cx2=c.getContext("2d");cx2.drawImage(img,0,0,w,h);
+try{const d=cx2.getImageData(0,0,w,h);enhanceImageData(d);cx2.putImageData(d,0,0)}catch(e){}
 URL.revokeObjectURL(url);
 return await new Promise(res=>c.toBlob(res,"image/jpeg",0.92));
 }catch(e){return blob}
@@ -570,12 +594,12 @@ function fetchTimeout(url,ms){const c=new AbortController();const t=setTimeout((
 async function webSearchAuto(q, container){
 const query=q.slice(0,80);
 try{
-const r=await fetchTimeout("https://api.allorigins.win/raw?url="+encodeURIComponent("https://www.bing.com/search?q="+encodeURIComponent(query)),9000);
+const r=await fetchTimeout("https://api.allorigins.win/raw?url="+encodeURIComponent("https://www.bing.com/search?q="+encodeURIComponent(query)),6000);
 if(r.ok){const res=parseBingResults(await r.text());
 if(res.length){container.innerHTML=`<h3>网上找到的相关结果 <span class="badge online">联网</span></h3>`+res.map(x=>`<p class="small"><a href="${esc(x.url)}" target="_blank" style="color:#7dd3fc">${esc(x.title)}</a><br>${esc(x.snippet)}</p>`).join("")+`<p class="small">以上为网页搜索摘要，答案请以打开的原文为准。</p>`;return}}
 }catch(e){}
 try{
-const r=await fetchTimeout("https://api.duckduckgo.com/?q="+encodeURIComponent(query)+"&format=json&no_html=1",8000);
+const r=await fetchTimeout("https://api.duckduckgo.com/?q="+encodeURIComponent(query)+"&format=json&no_html=1",5000);
 if(r.ok){const j=await r.json();const abs=(j.AbstractText||"").trim();
 if(abs){container.innerHTML=`<h3>网上找到的答案 <span class="badge online">联网</span></h3><p>${esc(abs)}</p>`;return}}
 }catch(e){}
