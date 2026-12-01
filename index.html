@@ -92,7 +92,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v2.5</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v2.6</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -112,6 +112,8 @@ footer button.active{color:#4ade80;font-weight:800}
 <div class="row">
 <button class="btn secondary hidden" id="btnRetake">↺ 重新拍照</button>
 </div>
+<div class="row" style="margin-top:10px"><button class="btn" id="btnPasteImg">📋 粘贴截图，立即搜题</button></div>
+<p class="small" style="text-align:center">截图后点“拷贝”，再点这里粘贴，不经过相册</p>
 <input type="file" id="filePhoto" accept="image/*" class="hidden">
 </div>
 
@@ -127,7 +129,6 @@ footer button.active{color:#4ade80;font-weight:800}
 <div class="row" style="margin-top:8px">
 <button class="btn ghost" id="btnClearText">清空文字</button>
 <button class="btn ghost" id="btnPaste">粘贴题目</button>
-<button class="btn ghost" id="btnPasteImg">粘贴图片</button>
 </div>
 </div>
 

@@ -1,6 +1,6 @@
 /* 拍照搜题 PWA Service Worker：缓存本应用 + CDN 库 + OCR 模型，之后离线可用 */
-const CACHE = "qa-pwa-v3";
-const CORE = ["index.html", "manifest.json", "bank700.json"];
+const CACHE = "qa-pwa-v4";
+const CORE = ["index.html", "manifest.json", "bank700.json", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).catch(()=>{})).then(()=>self.skipWaiting());
 });
