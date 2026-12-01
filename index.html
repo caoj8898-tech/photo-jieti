@@ -207,6 +207,47 @@ const kw=[...new Set(a.match(/[\u4e00-\u9fa5]{2,}/g)||[])].filter(w=>b.includes(
 const kwScore=Math.min(1,kw/3);
 return Math.round((0.45*d+0.35*l+0.2*kwScore)*100)/100;
 }
+function isJunkLine(l){
+if(l.length<2)return true;
+if(/验证|激活|手机号|开通|会员|下载|登录|注册|扫码|充值|客服|广告|深度|人脸|实名|绑定/.test(l))return true;
+if(/^\d{1,2}:\d{2}/.test(l))return true;
+if(/^\d+\/\d+/.test(l))return true;
+const cn=(l.match(/[\u4e00-\u9fa5]/g)||[]).length;
+if(cn===0&&l.length<12)return true;
+if(cn<3&&/[A-Za-z0-9]{4,}/.test(l))return true;
+return false;
+}
+function cleanOCRText(t){return (t||"").split("\n").map(x=>x.trim()).filter(x=>x&&!isJunkLine(x)).join("\n")}
+function extractStem(t){
+let s=cleanOCRText(t);
+const m=s.search(/\n\s*[A-D][.、．\s]/);
+if(m>0)s=s.slice(0,m);
+else{const m2=s.search(/(^|\n)\s*[A-D][\u4e00-\u9fa5]/);if(m2>0)s=s.slice(0,m2)}
+const qm=s.search(/[?？]/);
+if(qm>10)s=s.slice(0,qm+1);
+return s.replace(/\n/g," ").trim();
+}
+function chunkScore(a,b){
+if(!b||b.length<8)return 0;
+let total=0,hit=0;
+for(let i=0;i+8<=b.length;i+=6){total++;if(a.includes(b.slice(i,i+8)))hit++}
+return total?hit/total:0;
+}
+function matchScore(q,bankQ){
+const a=norm(q),b=norm(bankQ);
+if(!a||!b)return 0;
+if(a.includes(b)&&b.length>=6)return 0.97;
+if(b.includes(a)&&a.length>=6)return 0.98;
+const stem=extractStem(q);
+const core=norm(stem);
+let best=similarity(q,bankQ);
+if(core.length>=6)best=Math.max(best,similarity(stem,bankQ));
+const ch=chunkScore(a,b);
+if(ch>=0.5)best=Math.max(best,Math.round((0.55+0.45*ch)*100)/100);
+const words=[...new Set(b.match(/[\u4e00-\u9fa5]{4,}/g)||[])];
+if(words.length){const kw=words.filter(w=>a.includes(w)).length/words.length;if(kw>=0.5)best=Math.max(best,Math.round((0.5+0.4*kw)*100)/100)}
+return best;
+}
 function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 /* ================= 存储：IndexedDB ================= */
 const DB="qa-db", STORE="questions";
@@ -281,7 +322,7 @@ const parts=text.split(/\n\s*(?=\d{1,3}[.、．]\s*)/).map(s=>s.trim()).filter(s
 return parts.length?parts:[text.trim()];
 }
 function searchLocal(q){
-const scored=BANK.map(item=>({item,score:similarity(q,item.question)})).sort((a,b)=>b.score-a.score);
+const scored=BANK.map(item=>({item,score:matchScore(q,item.question)})).sort((a,b)=>b.score-a.score);
 return scored.slice(0,3);
 }
 function optHtml(item,showAnswer){
@@ -298,7 +339,8 @@ const box=document.createElement("div");box.className="card";
 if(!best||best.score<settings().th){
 box.innerHTML=`<h2>本地题库没找到 <span class="badge warn">最高相似度 ${best?best.score:"0"}</span></h2>
 <p class="qtext">${esc(q.slice(0,200))}</p>
-<p class="muted">已按你设的阈值 ${settings().th} 判断为未匹配。可能原因：题库里没有这题、识别文字有错、题目表述不同。先改一下识别文字再搜一次，或走联网兜底。</p>
+<p class="small">当前题库共 ${BANK.length} 题 · 比对用的题干：${esc(extractStem(q)||q.slice(0,60))}</p>
+<p class="muted">已按你设的阈值 ${settings().th} 判断为未匹配。可能原因：题库里没有这题（先去“题库”页看题数是不是 700）、识别文字有错、题目表述不同。先改一下识别文字再搜一次，或走联网兜底。</p>
 <div class="row"><button class="btn blue" data-act="online">🌐 联网 AI 解题</button><button class="btn secondary" data-act="web">网页搜索</button></div>
 <div class="onlineBox" style="margin-top:10px"></div>`;
 box.querySelector('[data-act="online"]').onclick=()=>onlineSolve(q,box.querySelector(".onlineBox"));
