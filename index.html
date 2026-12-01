@@ -92,7 +92,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v2.8</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v2.9</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -518,7 +518,7 @@ $$("#historyList.hist").forEach(el=>el.onclick=()=>{$("#ocrText").value=JSON.par
 $("#btnClearHist").onclick=()=>{localStorage.removeItem("qa-history");renderHistory();toast("历史已清空")};
 /* ================= 题库导入：多格式 ================= */
 function parseOptionsFromText(t){
-const o={};const re=/([A-H])[.、．\s]+([^A-H\n]{1,120}?)(?=\s+[A-H][.、．\s]|\s*\n\s*答案|\s*$)/g;let m;while((m=re.exec(t))!==null){if(!o[m[1]])o[m[1]]=m[2].trim()}return o;
+const o={};const re=/([A-H])[.、．\s]+([^\n]{1,120}?)(?=\s+[A-H][.、．\s]|\s*\n\s*答案|\s*$)/g;let m;while((m=re.exec(t))!==null){if(!o[m[1]])o[m[1]]=m[2].trim()}return o;
 }
 function findAnswer(t){
 const m=t.match(/答案[^A-D对错]{0,3}([A-D]{1,4}|对|错|正确|错误)/);if(m)return m[1].replace("正确","对").replace("错误","错");
@@ -530,7 +530,9 @@ function normRow(r){
 const obj=Array.isArray(r)?{}:r; let vals=Array.isArray(r)?r:Object.values(r);
 const keys=Object.keys(obj).map(k=>String(k));
 const get=(...names)=>{for(const k of keys){if(names.some(n=>k.includes(n)))return String(obj[k]??"").trim()}return ""};
-let q=get("题目","题干","问题","题面"); let ans=get("答案","正确答案","正确选项"); let type=get("类型","题型")||"单选";
+// 找题干时跳过“类型/题型”列：有的表头叫“题目类型”，按“题目”匹配会错读成类型名（“单选题”3 个字被当成题干丢掉）
+const getQ=(...names)=>{for(const k of keys){if(k.includes("类型")||k.includes("题型"))continue;if(names.some(n=>k.includes(n)))return String(obj[k]??"").trim()}return ""};
+let q=getQ("试题内容","题目","题干","问题","题面"); let ans=get("答案","正确答案","正确选项"); let type=get("类型","题型")||"单选";
 let opts={};
 const NUM=["一","二","三","四","五","六"];["A","B","C","D","E","F"].forEach((L,i)=>{const v=get("选项"+L,L+"选项","选项"+(i+1),"选项"+NUM[i]);if(v)opts[L]=v})
 if(!Object.keys(opts).length){
@@ -545,7 +547,8 @@ if(!q||q.length<4)return null;
 if(!ans&&/对|错/.test(q))ans="";
 if(!Object.keys(opts).length&&/判断/.test(type))opts={A:"对",B:"错"};
 const explain=get("解析","说明","详解")||"";
-return {id:"",question:cleanQ(q).slice(0,500),options:opts,answer:ans.toUpperCase().replace(/[^A-H对错]/g,"").slice(0,6),type:type.slice(0,6)||"单选",source:"导入",explain:explain.slice(0,300)};
+const ansNorm=ans.replace(/正确/g,"对").replace(/错误/g,"错");
+return {id:"",question:cleanQ(q).slice(0,500),options:opts,answer:ansNorm.toUpperCase().replace(/[^A-H对错]/g,"").slice(0,6),type:type.slice(0,6)||"单选",source:"导入",explain:explain.slice(0,300)};
 }
 function parseTXT(text){
 const blocks=text.split(/\n\s*\n/).map(s=>s.trim()).filter(s=>s.length>6);const out=[];
