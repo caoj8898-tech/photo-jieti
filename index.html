@@ -92,7 +92,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v2.3</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v2.5</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -127,6 +127,7 @@ footer button.active{color:#4ade80;font-weight:800}
 <div class="row" style="margin-top:8px">
 <button class="btn ghost" id="btnClearText">清空文字</button>
 <button class="btn ghost" id="btnPaste">粘贴题目</button>
+<button class="btn ghost" id="btnPasteImg">粘贴图片</button>
 </div>
 </div>
 
@@ -146,8 +147,8 @@ footer button.active{color:#4ade80;font-weight:800}
 <div class="row"><input id="bankSearchInput" type="text" placeholder="输入几个关键字，如：保证合同" style="flex:1"><button class="btn" id="btnBankSearch">查题库</button></div>
 <div id="bankSearchRes"></div>
 <label>导入题库文件（可多选）</label>
-<input type="file" id="fileBank" accept=".xlsx,.xls,.csv,.json,.txt,.md" multiple>
-<p class="small">支持：Excel (.xlsx /.xls)、CSV、JSON、TXT / Markdown。Excel/CSV 会自动识别“题目 / 选项 / 答案”列；TXT 按空行分题，支持 “答案：A” 这种写法。</p>
+<input type="file" id="fileBank" accept=".xlsx,.xls,.docx,.csv,.json,.txt,.md" multiple>
+<p class="small">支持：Excel (.xlsx /.xls)、Word (.docx)、CSV、JSON、TXT / Markdown。Excel/CSV 会自动识别“题目 / 选项 / 答案”列；Word 按题号分题；TXT 按空行分题，支持 “答案：A” 这种写法。旧版 .doc 请先在 Word / WPS 里另存为 .docx。</p>
 <div class="row" style="margin-top:10px">
 <button class="btn secondary" id="btnSample">下载示例题库 (.csv)</button>
 <button class="btn secondary" id="btnExportBank">导出当前题库 (.json)</button>
@@ -185,6 +186,7 @@ footer button.active{color:#4ade80;font-weight:800}
 <label><input type="checkbox" id="setLocalFirst" style="width:auto"> 本地题库优先</label>
 <p class="muted">勾选时先在本地题库找答案，找不到再联网；取消勾选时先联网找答案（联网关了或没网时仍用本地题库）。</p>
 <p class="small" id="bankCountLine">本地题库加载中…</p>
+<div id="bankCheckList" style="margin-top:10px"></div>
 </div>
 <div class="card">
 <h2>联网解题设置</h2>
@@ -309,7 +311,7 @@ localStorage.setItem("qa-builtin-bank","done");return true;
 }catch(e){return false}
 }
 async function loadBank(){BANK=await dbAll();if(!BANK.length){BANK=DEMO.map((d,i)=>({id:"demo_"+i,question:d.q,options:d.o,answer:d.a,type:d.t,source:"内置演示"}));await dbPutMany(BANK)}await seedBuiltin();updateBankUI()}
-function updateBankUI(){const bc=$("#bankCountLine");if(bc)bc.textContent="本地题库共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，内置题库 "+BANK.filter(q=>q.source==="内置题库").length+" 题，导入 "+BANK.filter(q=>q.source!=="内置演示"&&q.source!=="内置题库").length+" 题）";$("#bankCount").textContent=BANK.length+" 题";$("#bankMeta").textContent="共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，内置题库 "+BANK.filter(q=>q.source==="内置题库").length+" 题，导入 "+BANK.filter(q=>q.source!=="内置演示"&&q.source!=="内置题库").length+" 题）";$("#bankTime").textContent=localStorage.getItem("qa-last-import")||"—";const il=$("#importLast");if(il)il.textContent=localStorage.getItem("qa-last-import-result")||"—";const w=$("#xlsxWarn");if(w)w.classList.toggle("hidden",typeof XLSX!=="undefined")}
+function updateBankUI(){renderBankChecks();const bc=$("#bankCountLine");if(bc)bc.textContent="本地题库共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，内置题库 "+BANK.filter(q=>q.source==="内置题库").length+" 题，导入 "+BANK.filter(q=>q.source!=="内置演示"&&q.source!=="内置题库").length+" 题）；已勾选 "+enabledBank().length+" 题";$("#bankCount").textContent=BANK.length+" 题";$("#bankMeta").textContent="共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，内置题库 "+BANK.filter(q=>q.source==="内置题库").length+" 题，导入 "+BANK.filter(q=>q.source!=="内置演示"&&q.source!=="内置题库").length+" 题）";$("#bankTime").textContent=localStorage.getItem("qa-last-import")||"—";const il=$("#importLast");if(il)il.textContent=localStorage.getItem("qa-last-import-result")||"—";const w=$("#xlsxWarn");if(w)w.classList.toggle("hidden",typeof XLSX!=="undefined")}
 /* ================= 导航 / 联网状态 ================= */
 $$("footer button").forEach(b=>b.onclick=()=>{$$("footer button").forEach(x=>x.classList.remove("active"));b.classList.add("active");["search","bank","history","settings"].forEach(p=>$("#page-"+p).classList.toggle("hidden",p!==b.dataset.page));if(b.dataset.page==="history")renderHistory();if(b.dataset.page==="search"&&!stream)startCam({silent:true})});
 function netState(){const on=navigator.onLine;const p=$("#netPill");p.textContent=on?"● 在线":"● 离线";p.className="pill "+(on?"on":"off")}
@@ -369,6 +371,20 @@ finally{$("#ocrProgWrap").classList.add("hidden")}
 $("#btnOcrAgain").onclick=()=>{if(lastBlob)runOCR(lastBlob);else toast("请先拍照或选图")};
 $("#btnClearText").onclick=()=>{$("#ocrText").value="";$("#resultBox").innerHTML=""};
 $("#btnPaste").onclick=async()=>{try{$("#ocrText").value=await navigator.clipboard.readText();toast("已粘贴")}catch(e){toast("请长按输入框粘贴")}};
+$("#btnPasteImg").onclick=async()=>{
+try{
+const items=await navigator.clipboard.read();
+for(const it of items){for(const t of it.types){if(t.startsWith("image/")){const blob=await it.getType(t);lastBlob=blob;showPreview(blob);runOCR(blob);return}}}
+toast("剪贴板里没有图片：截图后点拷贝，再回来点粘贴图片");
+}catch(e){toast("读不到剪贴板图片，请允许粘贴权限，或改用相册选图")}
+};
+document.addEventListener("paste",e=>{
+if($("#page-search").classList.contains("hidden"))return;
+const files=[...(e.clipboardData?e.clipboardData.items:[])].filter(it=>it.type&&it.type.startsWith("image/"));
+if(!files.length)return;
+const f=files[0].getAsFile();if(!f)return;
+e.preventDefault();lastBlob=f;showPreview(f);runOCR(f);
+});
 /* ================= 搜题：本地优先，联网兜底 ================= */
 function settings(){return{localFirst:localStorage.getItem("qa-local-first")!=="0",online:localStorage.getItem("qa-online")!=="0",base:(localStorage.getItem("qa-base")||"https://api.deepseek.com/v1").replace(/\/$/,""),key:localStorage.getItem("qa-key")||"",model:localStorage.getItem("qa-model")||"deepseek-chat",th:parseFloat(localStorage.getItem("qa-th")||"0.55")}}
 function splitQuestions(text){
@@ -376,12 +392,18 @@ if(curMode()==="single")return [text.trim()].filter(Boolean);
 const parts=text.split(/\n\s*(?=\d{1,3}[.、．]\s*)/).map(s=>s.trim()).filter(s=>s.length>4);
 return parts.length?parts:[text.trim()];
 }
+function bankSources(){const m=new Map();for(const q of BANK){if(!m.has(q.source))m.set(q.source,0);m.set(q.source,m.get(q.source)+1)}return [...m.entries()].map(([source,count])=>({source,count}))}
+function bankOff(){try{return JSON.parse(localStorage.getItem("qa-bank-off")||"[]")}catch(e){return[]}}
+function enabledBank(){const off=new Set(bankOff());return BANK.filter(q=>!off.has(q.source))}
+function renderBankChecks(){const box=$("#bankCheckList");if(!box)return;const off=new Set(bankOff());const groups=bankSources();box.innerHTML=groups.length?groups.map((g,i)=>`<label style="display:flex;align-items:center;gap:8px;margin:6px 0;font-size:15px"><input type="checkbox" data-idx="${i}" ${off.has(g.source)?"":"checked"} style="width:auto"> ${esc(g.source)}（${g.count} 题）</label>`).join(""):`<p class="muted">暂无题库。</p>`;
+box.querySelectorAll("input[type=checkbox]").forEach(cb=>cb.onchange=()=>{const src=bankSources()[+cb.dataset.idx].source;let off=bankOff();if(cb.checked)off=off.filter(x=>x!==src);else if(!off.includes(src))off.push(src);localStorage.setItem("qa-bank-off",JSON.stringify(off));updateBankUI()})}
 function searchLocal(q){
 const a=norm(q);
+const pool=enabledBank();
 const fast=[];
-for(const item of BANK){const b=norm(item.question);if(a.includes(b)&&b.length>=6)fast.push({item,score:0.97});else if(b.includes(a)&&a.length>=6)fast.push({item,score:0.98})}
+for(const item of pool){const b=norm(item.question);if(a.includes(b)&&b.length>=6)fast.push({item,score:0.97});else if(b.includes(a)&&a.length>=6)fast.push({item,score:0.98})}
 if(fast.length)return fast.slice(0,3);
-const scored=BANK.map(item=>({item,score:matchScore(q,item.question)})).sort((a,b)=>b.score-a.score);
+const scored=pool.map(item=>({item,score:matchScore(q,item.question)})).sort((a,b)=>b.score-a.score);
 return scored.slice(0,3);
 }
 function optHtml(item,showAnswer){
@@ -398,7 +420,7 @@ const box=document.createElement("div");box.className="card";
 if(!best||best.score<settings().th){
 box.innerHTML=`<h2>本地题库没找到 <span class="badge warn">最高相似度 ${best?best.score:"0"}</span></h2>
 <p class="qtext">${esc(q.slice(0,200))}</p>
-<p class="small">当前题库共 ${BANK.length} 题 · 比对用的题干：${esc(extractStem(q)||q.slice(0,60))}</p>
+<p class="small">当前已勾选题库共 ${enabledBank().length} 题 · 比对用的题干：${esc(extractStem(q)||q.slice(0,60))}</p>
 <p class="muted">题库里没有这题，正在自动去网上找答案…</p>
 <div class="onlineBox" style="margin-top:10px"><p class="muted">正在网上找答案…</p></div>`;
 }else{
@@ -542,6 +564,27 @@ const data=hasHead?rows.slice(1):rows;
 return data.map(r=>{const obj={};r.forEach((v,i)=>obj[head[i]||("列"+(i+1))]=v);return normRow(obj)}).filter(Boolean);
 }
 function loadScript(url){return new Promise((res,rej)=>{const s=document.createElement("script");s.src=url;s.onload=()=>res(true);s.onerror=()=>rej(new Error(url));document.head.appendChild(s)})}
+async function ensureMammoth(){
+if(typeof mammoth!=="undefined")return true;
+const urls=["https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js","https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js","https://unpkg.com/mammoth@1.8.0/mammoth.browser.min.js"];
+for(const u of urls){try{await loadScript(u);if(typeof mammoth!=="undefined")return true}catch(e){}}
+return typeof mammoth!=="undefined";
+}
+function splitDocxText(text){
+// mammoth 每段之间都用空行隔开，空行不是分题信号：先按行重组——题号行（1. / 1、/ 第1题 / (1)）必是新题；无题号时，上一题已有选项/答案后出现非选项、非答案行即是新题
+const lines=text.replace(/\r\n?/g,"\n").split("\n").map(x=>x.trim()).filter(Boolean);
+const blocks=[];let cur=[];
+const isOpt=l=>/^[A-H][.、．]/.test(l);
+const isAns=l=>l.includes("答案");
+const isNum=l=>/^\s*(\d+[.、．]|[（(]\d+[）)]|第\s*\d+\s*题)/.test(l);
+for(const l of lines){
+const boundary=isNum(l)||(!isOpt(l)&&!isAns(l)&&cur.some(x=>isOpt(x)||isAns(x)));
+if(boundary&&cur.length){blocks.push(cur.join("\n"));cur=[]}
+cur.push(l);
+}
+if(cur.length)blocks.push(cur.join("\n"));
+return blocks.join("\n\n");
+}
 async function ensureXLSX(){
 if(typeof XLSX!=="undefined")return true;
 const urls=["https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js","https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js","https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"];
@@ -559,6 +602,12 @@ const buf=await file.arrayBuffer();const wb=XLSX.read(buf,{type:"array"});
 for(const sn of wb.SheetNames){const rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{defval:""});const got=rows.map(normRow).filter(Boolean);say(`📊 ${file.name} / 表 ${sn}：识别 ${got.length} 题`);list=list.concat(got)}
 }else if(name.endsWith(".csv")){list=parseCSV(await file.text());say(`📄 ${file.name}：识别 ${list.length} 题`)}
 else if(name.endsWith(".json")){list=parseJSON(await file.text());say(`📄 ${file.name}：识别 ${list.length} 题`)}
+else if(name.endsWith(".docx")){
+if(typeof mammoth==="undefined"){const ok=await ensureMammoth();if(!ok)throw new Error("Word 解析库加载失败（需联网）：请联网后刷新页面重试，或把文档另存为 TXT 再导入")}
+const buf=await file.arrayBuffer();
+const res=await mammoth.extractRawText({arrayBuffer:buf});
+list=parseTXT(splitDocxText(res.value));say(`📄 ${file.name}：识别 ${list.length} 题`)
+}
 else{list=parseTXT(await file.text());say(`📄 ${file.name}：识别 ${list.length} 题`)}
 list=list.map(q=>({...q,id:qid(q),source:"导入 "+file.name}));
 // 同文件重新导入 = 整文件替换：先删掉这个文件上次导入的行（旧 id 只取题干前 40 字，19 道农商行题互相顶掉、旧版解析出的坏数据也清不掉），再全量写入
@@ -580,8 +629,8 @@ $("#btnRestoreBank").onclick=async()=>{localStorage.removeItem("qa-builtin-bank"
 $("#btnViewBank").onclick=()=>{$("#bankPreview").innerHTML="<h3>前 20 题</h3>"+BANK.slice(0,20).map((q,i)=>`<p class="small">${i+1}. ${esc(q.question)} <b>答案 ${esc(q.answer||"—")}</b></p>`).join("")};
 $("#btnBankSearch").onclick=()=>{const raw=$("#bankSearchInput").value.trim();const box=$("#bankSearchRes");if(!raw){box.innerHTML="<p class='muted'>先输入几个关键字。</p>";return}
 const kws=raw.split(/[\s,，、]+/).map(k=>norm(k)).filter(k=>k.length>=2);
-const hits=BANK.map(item=>{const n=norm(item.question);const m=kws.filter(k=>n.includes(k)).length;return{item,score:kws.length?m/kws.length:0}}).filter(h=>h.score>0).sort((a,b)=>b.score-a.score).slice(0,5);
-box.innerHTML=hits.length?hits.map(h=>`<p class="small">${esc(h.item.question)} <b>答案 ${esc(h.item.answer||"—")}</b></p>`).join(""):`<p class="muted">题库里没找到含“${esc(raw)}”的题。题库共 ${BANK.length} 题（导入 ${BANK.filter(q=>q.source!=="内置演示").length} 题）。</p>`};
+const hits=enabledBank().map(item=>{const n=norm(item.question);const m=kws.filter(k=>n.includes(k)).length;return{item,score:kws.length?m/kws.length:0}}).filter(h=>h.score>0).sort((a,b)=>b.score-a.score).slice(0,5);
+box.innerHTML=hits.length?hits.map(h=>`<p class="small">${esc(h.item.question)} <b>答案 ${esc(h.item.answer||"—")}</b></p>`).join(""):`<p class="muted">题库里没找到含“${esc(raw)}”的题。已勾选题库共 ${enabledBank().length} 题。</p>`};
 /* ================= 设置 ================= */
 function loadSettings(){$("#setLocalFirst").checked=settings().localFirst;$("#setOnline").checked=settings().online;$("#setBaseUrl").value=settings().base;$("#setApiKey").value=settings().key;$("#setModel").value=settings().model;$("#setThreshold").value=settings().th}
 $("#btnSaveSettings").onclick=()=>{localStorage.setItem("qa-local-first",$("#setLocalFirst").checked?"1":"0");localStorage.setItem("qa-online",$("#setOnline").checked?"1":"0");localStorage.setItem("qa-base",$("#setBaseUrl").value.trim());localStorage.setItem("qa-key",$("#setApiKey").value.trim());localStorage.setItem("qa-model",$("#setModel").value.trim());localStorage.setItem("qa-th",$("#setThreshold").value);toast("设置已保存（只存本机）")};
