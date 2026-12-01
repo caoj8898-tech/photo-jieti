@@ -1,0 +1,1 @@
+{"background_color":"#0b0f14","description":"手机拍照识别题目，本地题库离线匹配答案，匹配不到时联网 AI 兜底。","display":"standalone","icons":[{"sizes":"192x192","src":"icon-192.png","type":"image/png"},{"sizes":"512x512","src":"icon-512.png","type":"image/png"}],"lang":"zh-CN","name":"拍照搜题 · 离线题库","short_name":"拍照搜题","start_url":"index.html","theme_color":"#0b0f14"}
