@@ -98,7 +98,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v3.2</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v3.3</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -219,7 +219,7 @@ footer button.active{color:#4ade80;font-weight:800}
 <label>本地匹配阈值（0–1，越低越容易出结果，也越容易错配）</label>
 <input id="setThreshold" type="number" step="0.05" min="0.3" max="0.9" value="0.55">
 <div class="row" style="margin-top:12px"><button class="btn" id="btnSaveSettings">保存设置</button></div>
-<p class="small" style="margin-top:10px">没有 Key 时，联网兜底会给出一键网页搜索（Bing / Google），不传照片，只传你确认过的文字。</p>
+<p class="small" style="margin-top:10px">没有 Key 时，联网兜底会给出一键网页搜索（头条搜索，和豆包同一个搜索引擎），不传照片，只传你确认过的文字。</p>
 </div>
 <div class="card">
 <h2>安装到手机桌面</h2>
@@ -353,10 +353,10 @@ $$(".modebar button").forEach(b=>b.onclick=()=>{$$(".modebar button").forEach(x=
 updateFrameShape();
 function curMode(){return document.querySelector(".modebar button.active").dataset.mode}
 /* ================= 相机 ================= */
-let stream=null, torchOn=false, lastBlob=null;
+let stream=null, torchOn=false, lastBlob=null, lastFullCanvas=null;
 async function startCam(opts){const silent=opts&&opts.silent;try{if(stream)return true;stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment",width:{ideal:1920},height:{ideal:1440}},audio:false});const v=$("#video");v.srcObject=stream;v.classList.remove("hidden");$("#previewImg").classList.add("hidden");$("#btnRetake").classList.add("hidden");$("#camError").classList.add("hidden");$("#camStartHint").classList.add("hidden");$("#frameHint").style.display="block";await v.play();return true}catch(e){stream=null;$("#camError").classList.remove("hidden");$("#camStartHint").classList.remove("hidden");if(!silent){toast("相机打不开：请用 HTTPS 打开并允许相机权限")}return false}}
 function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$("#video").classList.add("hidden")}
-async function retake(){clearPhotoZoom();const v=$("#video");$("#previewImg").classList.add("hidden");$("#btnRetake").classList.add("hidden");v.classList.remove("hidden");if(!stream)await startCam();else await v.play()}
+async function retake(){clearPhotoZoom();lastFullCanvas=null;const v=$("#video");$("#previewImg").classList.add("hidden");$("#btnRetake").classList.add("hidden");v.classList.remove("hidden");if(!stream)await startCam();else await v.play()}
 $("#btnRetake").onclick=retake;$("#previewImg").onclick=()=>togglePhotoZoom();$("#camError").onclick=()=>startCam();$("#camStartHint").onclick=e=>{e.stopPropagation();startCam()};
 $("#btnGallery").onclick=()=>$("#filePhoto").click();
 $("#btnTorch").onclick=async()=>{if(!stream)return toast("请先开启相机");const tr=stream.getVideoTracks()[0];try{const cap=tr.getCapabilities();if(!cap.torch)return toast("这台手机不支持手电筒");torchOn=!torchOn;await tr.applyConstraints({advanced:[{torch:torchOn}]});toast(torchOn?"手电筒已开":"手电筒已关")}catch(e){toast("手电筒不可用")}};
@@ -372,14 +372,15 @@ if(sw<200||sh<200)return null;
 return{sx:Math.round(x0),sy:Math.round(y0),sw:Math.round(sw),sh:Math.round(sh)};
 }
 let busy=false;
-function snap(){const v=$("#video");if(busy)return;if(!v.srcObject||v.readyState<2){toast("相机还没打开，正在帮你开…");startCam();return}busy=true;const sh=$("#btnShutter");sh.disabled=true;const c=document.createElement("canvas");const fw=v.videoWidth, fh=v.videoHeight;const ctx=c.getContext("2d");let crop=null;try{const fr=$("#frameHint").getBoundingClientRect(),vr=v.getBoundingClientRect();crop=frameCropRect(fw,fh,vr.width,vr.height,{left:fr.left-vr.left+6,top:fr.top-vr.top+6,width:fr.width-12,height:fr.height-12})}catch(e){}if(crop){c.width=crop.sw;c.height=crop.sh;ctx.drawImage(v,crop.sx,crop.sy,crop.sw,crop.sh,0,0,crop.sw,crop.sh)}else{c.width=fw;c.height=fh;ctx.drawImage(v,0,0);}c.toBlob(b=>{lastBlob=b;showPreview(b);$("#btnRetake").classList.remove("hidden");const rb=$("#resultBox");rb.innerHTML='<div class="card"><h2>正在识别题目…</h2><p class="muted">已拍照，只识别框里的题目，识别完会自动搜题，不用再点。</p><div class="progress"><i style="width:30%"></i></div></div>';rb.scrollIntoView({behavior:"smooth"});runOCR(b).finally(()=>{busy=false;sh.disabled=false})},"image/jpeg",0.92)}
+function snap(){const v=$("#video");if(busy)return;if(!v.srcObject||v.readyState<2){toast("相机还没打开，正在帮你开…");startCam();return}busy=true;const sh=$("#btnShutter");sh.disabled=true;const c=document.createElement("canvas");const fw=v.videoWidth, fh=v.videoHeight;const ctx=c.getContext("2d");let crop=null;try{const fr=$("#frameHint").getBoundingClientRect(),vr=v.getBoundingClientRect();crop=frameCropRect(fw,fh,vr.width,vr.height,{left:fr.left-vr.left+6,top:fr.top-vr.top+6,width:fr.width-12,height:fr.height-12})}catch(e){}if(crop){const fc=document.createElement("canvas");fc.width=fw;fc.height=fh;fc.getContext("2d").drawImage(v,0,0);lastFullCanvas=fc;c.width=crop.sw;c.height=crop.sh;ctx.drawImage(v,crop.sx,crop.sy,crop.sw,crop.sh,0,0,crop.sw,crop.sh)}else{lastFullCanvas=null;c.width=fw;c.height=fh;ctx.drawImage(v,0,0);}c.toBlob(b=>{lastBlob=b;showPreview(b);$("#btnRetake").classList.remove("hidden");const rb=$("#resultBox");rb.innerHTML='<div class="card"><h2>正在识别题目…</h2><p class="muted">已拍照，只识别框里的题目，识别完会自动搜题，不用再点。</p><div class="progress"><i style="width:30%"></i></div></div>';rb.scrollIntoView({behavior:"smooth"});runOCR(b).finally(()=>{busy=false;sh.disabled=false})},"image/jpeg",0.92)}
 function showPreview(blob){clearPhotoZoom();const url=URL.createObjectURL(blob);const img=$("#previewImg");img.src=url;img.classList.remove("hidden");$("#video").classList.add("hidden");$("#camStartHint").classList.add("hidden")}
 $("#btnShutter").onclick=snap;
-$("#filePhoto").onchange=e=>{const f=e.target.files[0];if(!f)return;lastBlob=f;showPreview(f);runOCR(f);e.target.value=""};
+$("#filePhoto").onchange=e=>{const f=e.target.files[0];if(!f)return;lastBlob=f;lastFullCanvas=null;showPreview(f);runOCR(f);e.target.value=""};
 /* ================= OCR（Tesseract.js，本地跑） ================= */
 let workerP=null;
 function getWorker(){if(!workerP){workerP=(async()=>{const w=await Tesseract.createWorker("chi_sim+eng",1,{logger:m=>{if(m.status==="recognizing text"){const p=Math.round(m.progress*100);$("#ocrProg").style.width=p+"%";$("#ocrStatus").textContent="识别中 "+p+"%…"}else if(m.status) $("#ocrStatus").textContent="加载识别模型："+m.status+" "+(m.progress?Math.round(m.progress*100)+"%":"")}});await w.setParameters({tessedit_pageseg_mode:"6"});return w})()}return workerP}
 function fitSize(w,h,max){if(Math.max(w,h)<=max)return[w,h];const k=max/Math.max(w,h);return[Math.round(w*k),Math.round(h*k)]}
+function fitSize2(w,h,min,max){const m=Math.max(w,h);if(m>max){const k=max/m;return[Math.round(w*k),Math.round(h*k)]}if(m<min){const k=min/m;return[Math.round(w*k),Math.round(h*k)]}return[w,h]}
 // 灰度 + 对比度拉伸：拍屏幕常发灰/反光，拉一下黑白再给 Tesseract；已够清晰的图片原样不动
 function enhanceImageData(d){
 const a=d.data,n=a.length/4;
@@ -397,7 +398,7 @@ async function downscaleBlob(blob,maxDim){
 try{
 const url=URL.createObjectURL(blob);
 const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=url});
-const [w,h]=fitSize(img.naturalWidth,img.naturalHeight,maxDim);
+const [w,h]=fitSize2(img.naturalWidth,img.naturalHeight,1400,maxDim);
 const c=document.createElement("canvas");c.width=w;c.height=h;
 const cx2=c.getContext("2d");cx2.drawImage(img,0,0,w,h);
 try{const d=cx2.getImageData(0,0,w,h);enhanceImageData(d);cx2.putImageData(d,0,0)}catch(e){}
@@ -472,8 +473,8 @@ const stem=extractStem(qs[0]);if(!stem||stem.length<4)return;
 const box=findQuestionBox(stem,lastOcr);
 if(box){lastZoomBox=box;applyPhotoZoom(box)}
 }
-async function runOCR(blob){
-const origSize=await imgSize(blob).catch(()=>({w:0,h:0}));const ow=origSize.w||0,oh=origSize.h||0;const _fs=ow?fitSize(ow,oh,1600):[0,0];const dw=_fs[0],dh=_fs[1];
+async function runOCR(blob,isRetry){
+const origSize=await imgSize(blob).catch(()=>({w:0,h:0}));const ow=origSize.w||0,oh=origSize.h||0;const _fs=ow?fitSize2(ow,oh,1400,1600):[0,0];const dw=_fs[0],dh=_fs[1];
 blob=await downscaleBlob(blob,1600);
 const rb=$("#resultBox");rb.innerHTML='<div class="card"><h2>正在识别题目…</h2><p class="muted">已选好图，正在本地识别文字，识别完会自动搜题，不用再点。</p><div class="progress"><i style="width:30%"></i></div></div>';rb.scrollIntoView({behavior:"smooth"});
 $("#ocrProgWrap").classList.remove("hidden");$("#ocrProg").style.width="2%";
@@ -487,6 +488,13 @@ const clean=text.replace(/[ \t]+/g," ").replace(/\n{3,}/g,"\n\n").trim();
 $("#ocrText").value=clean;
 $("#ocrStatus").textContent="识别完成，共 "+clean.length+" 字，正在自动搜题…";
 toast("识别完成，正在搜题");
+const qs0=clean.length>=4?splitQuestions(clean):[];
+const matched=qs0.some(q=>{const h=searchLocal(q);return h[0]&&h[0].score>=settings().th});
+if(!isRetry&&lastFullCanvas&&!matched){
+$("#ocrStatus").textContent="框里没认全，正在用整张照片再试一次…";toast("框里没认全，正在用整张照片再试一次");
+const fb=await new Promise(res=>{try{lastFullCanvas.toBlob(res,"image/jpeg",0.92)}catch(e){res(null)}});
+if(fb){lastBlob=fb;showPreview(fb);lastFullCanvas=null;await runOCR(fb,true);return}
+}
 if(clean.length>=4){await doSearch(clean,false);locateAndZoom(clean)}
 else{$("#resultBox").innerHTML='<div class="card"><h2>识别到的文字太少</h2><p class="muted">只认出 '+clean.length+' 个字，可能是没对准、反光或太模糊。请点“重新拍照”再拍一次，把题目放进大框里。</p></div>';$("#resultBox").scrollIntoView({behavior:"smooth"})}
 }catch(e){$("#ocrStatus").textContent="识别失败："+e.message+"。可以手动输入题目文字再搜题。";$("#resultBox").innerHTML='<div class="card"><h2>识别失败</h2><p class="muted">'+esc(e.message)+'</p><p class="muted">可以点“重新识别”再试一次，或手动输入题目文字再点搜题。</p></div>';$("#resultBox").scrollIntoView({behavior:"smooth"});toast("识别失败，可手动输入搜题")}
@@ -498,7 +506,7 @@ $("#btnPaste").onclick=async()=>{try{$("#ocrText").value=await navigator.clipboa
 $("#btnPasteImg").onclick=async()=>{
 try{
 const items=await navigator.clipboard.read();
-for(const it of items){for(const t of it.types){if(t.startsWith("image/")){const blob=await it.getType(t);lastBlob=blob;showPreview(blob);runOCR(blob);return}}}
+for(const it of items){for(const t of it.types){if(t.startsWith("image/")){const blob=await it.getType(t);lastBlob=blob;lastFullCanvas=null;showPreview(blob);runOCR(blob);return}}}
 toast("剪贴板里没有图片：截图后点拷贝，再回来点粘贴图片");
 }catch(e){toast("读不到剪贴板图片，请允许粘贴权限，或改用相册选图")}
 };
@@ -507,7 +515,7 @@ if($("#page-search").classList.contains("hidden"))return;
 const files=[...(e.clipboardData?e.clipboardData.items:[])].filter(it=>it.type&&it.type.startsWith("image/"));
 if(!files.length)return;
 const f=files[0].getAsFile();if(!f)return;
-e.preventDefault();lastBlob=f;showPreview(f);runOCR(f);
+e.preventDefault();lastBlob=f;lastFullCanvas=null;showPreview(f);runOCR(f);
 });
 /* ================= 搜题：本地优先，联网兜底 ================= */
 function settings(){return{localFirst:localStorage.getItem("qa-local-first")!=="0",online:localStorage.getItem("qa-online")!=="0",base:(localStorage.getItem("qa-base")||"https://api.deepseek.com/v1").replace(/\/$/,""),key:localStorage.getItem("qa-key")||"",model:localStorage.getItem("qa-model")||"deepseek-chat",th:parseFloat(localStorage.getItem("qa-th")||"0.55")}}
@@ -587,28 +595,42 @@ saveHistory(qs.join("\n---\n"),all);
 box.scrollIntoView({behavior:"smooth",block:"start"});
 }
 $("#btnSearch").onclick=()=>doSearch();
-function parseBingResults(html){
-try{const doc=new DOMParser().parseFromString(html,"text/html");return [...doc.querySelectorAll("li.b_algo")].slice(0,5).map(li=>{const a=li.querySelector("h2 a");const p=li.querySelector(".b_caption p")||li.querySelector("p");return{title:a?a.textContent.trim():"",url:a?a.href:"",snippet:p?p.textContent.trim():""}}).filter(x=>x.title&&x.url)}catch(e){return[]}
+function parseToutiaoResults(html){
+try{
+const out=[],seen=new Set();const titleRe=/"title":"((?:[^"\\]|\\.)*)"/g;let m,prevEnd=0;
+while((m=titleRe.exec(html))&&out.length<5){
+let title="";try{title=JSON.parse("\""+m[1]+"\"")}catch(e){title=m[1]}
+title=(title||"").trim();
+const winStart=Math.max(prevEnd,m.index-2500);
+prevEnd=m.index+m[0].length;
+if(!title||title.length<4)continue;
+const before=html.slice(winStart,m.index);
+const urls=[...before.matchAll(/"(?:source_url|item_source_url)":"((?:[^"\\]|\\.)*)"/g)];
+if(!urls.length)continue;
+let url="";try{url=JSON.parse("\""+urls[urls.length-1][1]+"\"")}catch(e){url=urls[urls.length-1][1]}
+if(!url)continue;
+if(url.startsWith("/"))url="https://www.toutiao.com"+url;
+url=url.split("?")[0].replace(/^https:\/\/www\.toutiao\.com\//,"https://toutiao.com/");
+if(seen.has(url))continue;seen.add(url);
+out.push({title,url,snippet:""});
+}
+return out;
+}catch(e){return[]}
 }
 function fetchTimeout(url,ms){const c=new AbortController();const t=setTimeout(()=>c.abort(),ms);return fetch(url,{signal:c.signal}).finally(()=>clearTimeout(t))}
 async function webSearchAuto(q, container){
 const query=q.slice(0,80);
 try{
-const r=await fetchTimeout("https://api.allorigins.win/raw?url="+encodeURIComponent("https://www.bing.com/search?q="+encodeURIComponent(query)),6000);
-if(r.ok){const res=parseBingResults(await r.text());
-if(res.length){container.innerHTML=`<h3>网上找到的相关结果 <span class="badge online">联网</span></h3>`+res.map(x=>`<p class="small"><a href="${esc(x.url)}" target="_blank" style="color:#7dd3fc">${esc(x.title)}</a><br>${esc(x.snippet)}</p>`).join("")+`<p class="small">以上为网页搜索摘要，答案请以打开的原文为准。</p>`;return}}
+const r=await fetchTimeout("https://api.allorigins.win/raw?url="+encodeURIComponent("https://so.toutiao.com/search?keyword="+encodeURIComponent(query)),6000);
+if(r.ok){const res=parseToutiaoResults(await r.text());
+if(res.length){container.innerHTML=`<h3>网上找到的相关结果 <span class="badge online">头条搜索</span></h3>`+res.map(x=>`<p class="small"><a href="${esc(x.url)}" target="_blank" style="color:#7dd3fc">${esc(x.title)}</a></p>`).join("")+`<p class="small">以上为头条搜索（和豆包同一个搜索引擎）的摘要，答案请以打开的原文为准。</p>`;return}}
 }catch(e){}
-try{
-const r=await fetchTimeout("https://api.duckduckgo.com/?q="+encodeURIComponent(query)+"&format=json&no_html=1",5000);
-if(r.ok){const j=await r.json();const abs=(j.AbstractText||"").trim();
-if(abs){container.innerHTML=`<h3>网上找到的答案 <span class="badge online">联网</span></h3><p>${esc(abs)}</p>`;return}}
-}catch(e){}
-container.innerHTML=`<p class="muted">没能直接取回网页结果（网络或搜索服务不可达），请点下面按钮在 Bing / Google 里看。</p><div class="row"><a class="btn secondary" href="https://www.bing.com/search?q=${encodeURIComponent(query)}" target="_blank" rel="noopener">Bing 搜索</a><a class="btn secondary" href="https://www.google.com/search?q=${encodeURIComponent(query)}" target="_blank" rel="noopener">Google 搜索</a></div>`;
+container.innerHTML=`<p class="muted">没能直接取回头条搜索的结果，请点下面按钮在头条搜索里看。</p><div class="row"><a class="btn secondary" href="https://so.toutiao.com/search?keyword=${encodeURIComponent(query)}" target="_blank" rel="noopener">头条搜索</a></div>`;
 }
 async function onlineSolve(q, container){
 const s=settings();
 container.innerHTML=`<p class="muted">正在联网 AI 解题…</p>`;
-if(!s.key){container.innerHTML=`<p class="muted">未填 API Key，无法调用 AI。请到“设置”里填 Key，或点网页搜索。</p><div class="row"><a class="btn secondary" href="https://www.bing.com/search?q=${encodeURIComponent(q.slice(0,80))}" target="_blank" rel="noopener">Bing 搜索</a><a class="btn secondary" href="https://www.google.com/search?q=${encodeURIComponent(q.slice(0,80))}" target="_blank" rel="noopener">Google 搜索</a></div>`;return}
+if(!s.key){container.innerHTML=`<p class="muted">未填 API Key，无法调用 AI。请到“设置”里填 Key，或点网页搜索。</p><div class="row"><a class="btn secondary" href="https://so.toutiao.com/search?keyword=${encodeURIComponent(q.slice(0,80))}" target="_blank" rel="noopener">头条搜索</a></div>`;return}
 try{
 const r=await fetch(s.base+"/chat/completions",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+s.key},body:JSON.stringify({model:s.model,messages:[{role:"system",content:"你是一个搜题助手。只根据题目作答，先给选项，再给答案字母，不要解析。返回 JSON：{\"options\":{\"A\":\"…\"},\"answer\":\"B\"}。不确定的地方要说不确定。"},
 {role:"user",content:q}],temperature:0.2})});
@@ -909,7 +931,7 @@ const btn=$("#btnCheckUpdate"),out=$("#updateResult");if(!btn||!out)return;
 const cur=curVersion();btn.disabled=true;btn.textContent="正在检查…";out.textContent="";
 try{
 if(!navigator.onLine){out.textContent="现在没网，更新要联网，请联网后再试。";return}
-const res=await fetch("index.html",{cache:"no-store"});
+const res=await fetch("index.html?upd="+Date.now(),{cache:"no-store"});
 if(!res.ok)throw new Error("HTTP "+res.status);
 const txt=await res.text();
 const m=txt.match(/v(\d+)\.(\d+)/);if(!m){out.textContent="没读到新版本号，请稍后再试。";return}
