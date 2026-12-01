@@ -39,13 +39,13 @@ input,select,textarea{width:100%;background:#0f141c;border:1px solid var(--line)
 input:focus,select:focus,textarea:focus{border-color:var(--green)}
 label{display:block;font-size:13px;color:var(--muted);margin:10px 0 5px}
 /* camera */
-.cam{position:relative;background:#000;border-radius:18px;overflow:hidden;aspect-ratio:3/4;max-height:62vh;margin:0 auto}
+.cam{position:relative;background:#000;border-radius:18px;overflow:hidden;aspect-ratio:3/4;height:min(74vh,640px);max-height:74vh;margin:0 auto}
 .cam video,.cam img{width:100%;height:100%;object-fit:cover;display:block}
-.frame{position:absolute;left:6%;right:6%;top:22%;height:44%;border:2.5px solid rgba(255,255,255,.95);border-radius:14px;pointer-events:none;box-shadow:0 0 0 9999px rgba(0,0,0,.45)}
-.frame::after{content:"平行纸面拍照\A题目放入框内识别更准";white-space:pre;text-align:center;position:absolute;left:0;right:0;top:38%;color:#fff;font-size:19px;font-weight:800;line-height:1.7;text-shadow:0 2px 8px rgba(0,0,0,.8)}
-.modebar{position:absolute;left:50%;transform:translateX(-50%);bottom:14px;display:flex;background:rgba(0,0,0,.55);border-radius:999px;padding:4px;gap:4px;z-index:3}
-.modebar button{border:0;background:transparent;color:#fff;padding:8px 16px;border-radius:999px;font-size:14px}
-.modebar button.active{background:#fff;color:#111;font-weight:800}
+.frame{position:absolute;left:3%;right:3%;top:3%;bottom:3%;border:3px solid rgba(255,255,255,.95);border-radius:14px;pointer-events:none;box-shadow:0 0 0 9999px rgba(0,0,0,.35)}
+.frame::after{content:"把题目放进框里";position:absolute;left:50%;transform:translateX(-50%);top:10px;color:#fff;font-size:14px;font-weight:700;white-space:nowrap;background:rgba(0,0,0,.55);padding:5px 12px;border-radius:999px}
+.modebar{display:flex;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px;gap:4px;margin:10px 0 0}
+.modebar button{flex:1;border:0;background:transparent;color:var(--muted);padding:11px 0;border-radius:9px;font-size:15px;white-space:nowrap}
+.modebar button.active{background:var(--green);color:#04140a;font-weight:800}
 .camctl{display:flex;align-items:center;justify-content:space-around;padding:14px 6px 4px}
 .round{width:58px;height:58px;border-radius:50%;border:0;background:var(--card2);color:#fff;font-size:22px}
 .shutter{width:74px;height:74px;border-radius:50%;background:var(--green);border:5px solid #fff;font-size:28px;color:#04140a}
@@ -83,15 +83,17 @@ footer button.active{color:#4ade80;font-weight:800}
 <video id="video" playsinline muted autoplay class="hidden"></video>
 <img id="previewImg" class="hidden" alt="已拍题目">
 <div class="frame" id="frameHint"></div>
-<div class="modebar"><button class="active" data-mode="single">单题</button><button data-mode="multi">多题</button><button data-mode="cross">跨页题</button></div>
 </div>
+<div class="modebar"><button class="active" data-mode="single">单题</button><button data-mode="multi">多题</button><button data-mode="cross">跨页题</button></div>
+<div id="camError" class="hidden" style="margin-top:10px;padding:12px;border:1px solid #78350f;background:#451a03;border-radius:12px;font-size:14px">相机没有自动打开，请点下面“开启相机”并允许权限（iPhone 首次会弹权限框）。</div>
 <div class="camctl">
 <button class="round" id="btnGallery" title="从相册选图">🖼️</button>
 <button class="shutter" id="btnShutter" title="拍照">📷</button>
 <button class="round" id="btnTorch" title="手电筒">🔦</button>
 </div>
 <div class="row">
-<button class="btn secondary" id="btnStartCam">开启相机</button>
+<button class="btn" id="btnStartCam">开启相机</button>
+<button class="btn secondary hidden" id="btnRetake">↺ 重新拍照</button>
 <button class="btn secondary" id="btnStopCam">关闭相机</button>
 </div>
 <input type="file" id="filePhoto" accept="image/*" class="hidden">
@@ -230,19 +232,21 @@ let BANK=[];
 async function loadBank(){BANK=await dbAll();if(!BANK.length){BANK=DEMO.map((d,i)=>({id:"demo_"+i,question:d.q,options:d.o,answer:d.a,type:d.t,source:"内置演示"}));await dbPutMany(BANK)}updateBankUI()}
 function updateBankUI(){$("#bankCount").textContent=BANK.length+" 题";$("#bankMeta").textContent="共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，导入 "+BANK.filter(q=>q.source!=="内置演示").length+" 题）";$("#bankTime").textContent=localStorage.getItem("qa-last-import")||"—"}
 /* ================= 导航 / 联网状态 ================= */
-$$("footer button").forEach(b=>b.onclick=()=>{$$("footer button").forEach(x=>x.classList.remove("active"));b.classList.add("active");["search","bank","history","settings"].forEach(p=>$("#page-"+p).classList.toggle("hidden",p!==b.dataset.page));if(b.dataset.page==="history")renderHistory()});
+$$("footer button").forEach(b=>b.onclick=()=>{$$("footer button").forEach(x=>x.classList.remove("active"));b.classList.add("active");["search","bank","history","settings"].forEach(p=>$("#page-"+p).classList.toggle("hidden",p!==b.dataset.page));if(b.dataset.page==="history")renderHistory();if(b.dataset.page==="search"&&!stream)startCam({silent:true})});
 function netState(){const on=navigator.onLine;const p=$("#netPill");p.textContent=on?"● 在线":"● 离线";p.className="pill "+(on?"on":"off")}
 addEventListener("online",netState);addEventListener("offline",netState);netState();
 $$(".modebar button").forEach(b=>b.onclick=()=>{$$(".modebar button").forEach(x=>x.classList.remove("active"));b.classList.add("active")});
 function curMode(){return document.querySelector(".modebar button.active").dataset.mode}
 /* ================= 相机 ================= */
 let stream=null, torchOn=false, lastBlob=null;
-async function startCam(){try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment",width:{ideal:1920},height:{ideal:1440}},audio:false});const v=$("#video");v.srcObject=stream;v.classList.remove("hidden");$("#previewImg").classList.add("hidden");$("#frameHint").style.display="block";await v.play()}catch(e){toast("相机打不开：请用 HTTPS 打开并允许相机权限");alert("相机无法开启："+e.message+"\n\n可以改用下方相册选图，或直接粘贴题目文字搜题。")}}
+let camTried=false;
+async function startCam(opts){const silent=opts&&opts.silent;try{if(stream)return true;stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment",width:{ideal:1920},height:{ideal:1440}},audio:false});const v=$("#video");v.srcObject=stream;v.classList.remove("hidden");$("#previewImg").classList.add("hidden");$("#btnRetake").classList.add("hidden");$("#camError").classList.add("hidden");$("#frameHint").style.display="block";await v.play();return true}catch(e){stream=null;$("#camError").classList.remove("hidden");const b=$("#btnStartCam");b.textContent="点我开启相机";if(!silent){toast("相机打不开：请用 HTTPS 打开并允许相机权限");alert("相机无法开启："+e.message+"\n\n可以改用下方相册选图，或直接粘贴题目文字搜题。")}return false}}
 function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$("#video").classList.add("hidden")}
-$("#btnStartCam").onclick=startCam;$("#btnStopCam").onclick=stopCam;
+$("#btnStartCam").onclick=()=>startCam();$("#btnStopCam").onclick=stopCam;$("#btnRetake").onclick=async()=>{const v=$("#video");$("#previewImg").classList.add("hidden");$("#btnRetake").classList.add("hidden");v.classList.remove("hidden");if(!stream)await startCam();else await v.play()};
 $("#btnGallery").onclick=()=>$("#filePhoto").click();
 $("#btnTorch").onclick=async()=>{if(!stream)return toast("请先开启相机");const tr=stream.getVideoTracks()[0];try{const cap=tr.getCapabilities();if(!cap.torch)return toast("这台手机不支持手电筒");torchOn=!torchOn;await tr.applyConstraints({advanced:[{torch:torchOn}]});toast(torchOn?"手电筒已开":"手电筒已关")}catch(e){toast("手电筒不可用")}};
-function snap(){const v=$("#video");if(!v.srcObject||v.readyState<2)return toast("请先开启相机");const c=document.createElement("canvas");const fw=v.videoWidth, fh=v.videoHeight;c.width=fw;c.height=fh;const ctx=c.getContext("2d");ctx.drawImage(v,0,0);c.toBlob(b=>{lastBlob=b;showPreview(b);runOCR(b)},"image/jpeg",0.92)}
+let busy=false;
+function snap(){const v=$("#video");if(busy)return;if(!v.srcObject||v.readyState<2){toast("相机还没打开，正在帮你开…");startCam();return}busy=true;const sh=$("#btnShutter");sh.disabled=true;const c=document.createElement("canvas");const fw=v.videoWidth, fh=v.videoHeight;c.width=fw;c.height=fh;const ctx=c.getContext("2d");ctx.drawImage(v,0,0);c.toBlob(b=>{lastBlob=b;showPreview(b);$("#btnRetake").classList.remove("hidden");const rb=$("#resultBox");rb.innerHTML='<div class="card"><h2>正在识别题目…</h2><p class="muted">已拍照，正在本地识别文字，识别完会自动搜题，不用再点。</p><div class="progress"><i style="width:30%"></i></div></div>';rb.scrollIntoView({behavior:"smooth"});runOCR(b).finally(()=>{busy=false;sh.disabled=false})},"image/jpeg",0.92)}
 function showPreview(blob){const url=URL.createObjectURL(blob);const img=$("#previewImg");img.src=url;img.classList.remove("hidden");$("#video").classList.add("hidden")}
 $("#btnShutter").onclick=snap;
 $("#filePhoto").onchange=e=>{const f=e.target.files[0];if(!f)return;lastBlob=f;showPreview(f);runOCR(f);e.target.value=""};
@@ -258,10 +262,11 @@ const w=await getWorker();
 const {data:{text}}=await w.recognize(blob);
 const clean=text.replace(/[ \t]+/g," ").replace(/\n{3,}/g,"\n\n").trim();
 $("#ocrText").value=clean;
-$("#ocrStatus").textContent="识别完成，共 "+clean.length+" 字。请核对文字，错字可手动改，再点搜题。";
-toast("识别完成");
-if(clean.length>=4) doSearch(clean,false);
-}catch(e){$("#ocrStatus").textContent="识别失败："+e.message+"。可以手动输入题目文字再搜题。";toast("识别失败，可手动输入搜题")}
+$("#ocrStatus").textContent="识别完成，共 "+clean.length+" 字，正在自动搜题…";
+toast("识别完成，正在搜题");
+if(clean.length>=4){await doSearch(clean,false)}
+else{$("#resultBox").innerHTML='<div class="card"><h2>识别到的文字太少</h2><p class="muted">只认出 '+clean.length+' 个字，可能是没对准、反光或太模糊。请点“重新拍照”再拍一次，把题目放进大框里。</p></div>';$("#resultBox").scrollIntoView({behavior:"smooth"})}
+}catch(e){$("#ocrStatus").textContent="识别失败："+e.message+"。可以手动输入题目文字再搜题。";$("#resultBox").innerHTML='<div class="card"><h2>识别失败</h2><p class="muted">'+esc(e.message)+'</p><p class="muted">可以点“重新识别”再试一次，或手动输入题目文字再点搜题。</p></div>';$("#resultBox").scrollIntoView({behavior:"smooth"});toast("识别失败，可手动输入搜题")}
 finally{$("#ocrProgWrap").classList.add("hidden")}
 }
 $("#btnOcrAgain").onclick=()=>{if(lastBlob)runOCR(lastBlob);else toast("请先拍照或选图")};
@@ -325,7 +330,7 @@ if(ob) await onlineSolve(q,ob);
 }
 }
 saveHistory(qs.join("\n---\n"),all);
-if(manual) box.scrollIntoView({behavior:"smooth"});
+box.scrollIntoView({behavior:"smooth",block:"start"});
 }
 $("#btnSearch").onclick=()=>doSearch();
 async function onlineSolve(q, container){
@@ -441,6 +446,8 @@ function loadSettings(){$("#setOnline").checked=settings().online;$("#setBaseUrl
 $("#btnSaveSettings").onclick=()=>{localStorage.setItem("qa-online",$("#setOnline").checked?"1":"0");localStorage.setItem("qa-base",$("#setBaseUrl").value.trim());localStorage.setItem("qa-key",$("#setApiKey").value.trim());localStorage.setItem("qa-model",$("#setModel").value.trim());localStorage.setItem("qa-th",$("#setThreshold").value);toast("设置已保存（只存本机）")};
 /* ================= 启动 ================= */
 loadBank();loadSettings();
+if(!camTried){camTried=true;startCam({silent:true}).then(ok=>{if(ok){getWorker().catch(()=>{})}})}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!$("#page-search").classList.contains("hidden")&&!stream)startCam({silent:true})});
 if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").catch(()=>{})}
 </script>
 </body>
