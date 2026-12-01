@@ -260,7 +260,8 @@ function idb(){return new Promise((res,rej)=>{const r=indexedDB.open(DB,1);r.onu
 async function dbAll(){try{const db=await idb();return await new Promise((res,rej)=>{const t=db.transaction(STORE).objectStore(STORE).getAll();t.onsuccess=()=>res(t.result||[]);t.onerror=()=>rej(t.error)})}catch(e){return JSON.parse(localStorage.getItem("qa-questions")||"[]")}}
 async function dbPutMany(list){try{const db=await idb();const tx=db.transaction(STORE,"readwrite");for(const q of list)tx.objectStore(STORE).put(q);await new Promise((res,rej)=>{tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}catch(e){const old=JSON.parse(localStorage.getItem("qa-questions")||"[]");const m=new Map(old.map(q=>[q.id,q]));for(const q of list)m.set(q.id,q);localStorage.setItem("qa-questions",JSON.stringify([...m.values()]))}}
 async function dbClear(){try{const db=await idb();await new Promise((res,rej)=>{const t=db.transaction(STORE,"readwrite").objectStore(STORE).clear();t.onsuccess=res;t.onerror=()=>rej(t.error)})}catch(e){localStorage.removeItem("qa-questions")}}
-function qid(q){return "q_"+[...norm(q.question).slice(0,40)].join("")+"_"+(q.answer||"")}
+async function dbDeleteMany(ids){try{const db=await idb();const tx=db.transaction(STORE,"readwrite");for(const id of ids)tx.objectStore(STORE).delete(id);await new Promise((res,rej)=>{tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}catch(e){const old=JSON.parse(localStorage.getItem("qa-questions")||"[]").filter(q=>!ids.includes(q.id));localStorage.setItem("qa-questions",JSON.stringify(old))}}
+function qid(q){return "q_"+norm(q.question)+"_"+(q.answer||"")}
 const DEMO=[
 {q:"下列哪一项属于安全生产中“三违”行为？",o:{A:"违反劳动纪律",B:"违章指挥、违规作业、违反劳动纪律",C:"违反操作规程",D:"违反交通规则"},a:"B",t:"单选"},
 {q:"使用灭火器扑救初期火灾时，应对准火焰的什么部位喷射？",o:{A:"火焰上部",B:"火焰中部",C:"火焰根部",D:"火焰周围"},a:"C",t:"单选"},
@@ -320,13 +321,17 @@ $("#btnOcrAgain").onclick=()=>{if(lastBlob)runOCR(lastBlob);else toast("请先�
 $("#btnClearText").onclick=()=>{$("#ocrText").value="";$("#resultBox").innerHTML=""};
 $("#btnPaste").onclick=async()=>{try{$("#ocrText").value=await navigator.clipboard.readText();toast("已粘贴")}catch(e){toast("请长按输入框粘贴")}};
 /* ================= 搜题：本地优先，联网兜底 ================= */
-function settings(){return{online:localStorage.getItem("qa-online")==="1",base:(localStorage.getItem("qa-base")||"https://api.deepseek.com/v1").replace(/\/$/,""),key:localStorage.getItem("qa-key")||"",model:localStorage.getItem("qa-model")||"deepseek-chat",th:parseFloat(localStorage.getItem("qa-th")||"0.55")}}
+function settings(){return{online:localStorage.getItem("qa-online")!=="0",base:(localStorage.getItem("qa-base")||"https://api.deepseek.com/v1").replace(/\/$/,""),key:localStorage.getItem("qa-key")||"",model:localStorage.getItem("qa-model")||"deepseek-chat",th:parseFloat(localStorage.getItem("qa-th")||"0.55")}}
 function splitQuestions(text){
 if(curMode()==="single")return [text.trim()].filter(Boolean);
 const parts=text.split(/\n\s*(?=\d{1,3}[.、．]\s*)/).map(s=>s.trim()).filter(s=>s.length>4);
 return parts.length?parts:[text.trim()];
 }
 function searchLocal(q){
+const a=norm(q);
+const fast=[];
+for(const item of BANK){const b=norm(item.question);if(a.includes(b)&&b.length>=6)fast.push({item,score:0.97});else if(b.includes(a)&&a.length>=6)fast.push({item,score:0.98})}
+if(fast.length)return fast.slice(0,3);
 const scored=BANK.map(item=>({item,score:matchScore(q,item.question)})).sort((a,b)=>b.score-a.score);
 return scored.slice(0,3);
 }
@@ -345,18 +350,14 @@ if(!best||best.score<settings().th){
 box.innerHTML=`<h2>本地题库没找到 <span class="badge warn">最高相似度 ${best?best.score:"0"}</span></h2>
 <p class="qtext">${esc(q.slice(0,200))}</p>
 <p class="small">当前题库共 ${BANK.length} 题 · 比对用的题干：${esc(extractStem(q)||q.slice(0,60))}</p>
-<p class="muted">已按你设的阈值 ${settings().th} 判断为未匹配。可能原因：题库里没有这题（先去“题库”页看题数是不是 700）、识别文字有错、题目表述不同。先改一下识别文字再搜一次，或走联网兜底。</p>
-<div class="row"><button class="btn blue" data-act="online">🌐 联网 AI 解题</button><button class="btn secondary" data-act="web">网页搜索</button></div>
-<div class="onlineBox" style="margin-top:10px"></div>`;
-box.querySelector('[data-act="online"]').onclick=()=>onlineSolve(q,box.querySelector(".onlineBox"));
-box.querySelector('[data-act="web"]').onclick=()=>{window.open("https://www.bing.com/search?q="+encodeURIComponent(q.slice(0,80)),"_blank")};
+<p class="muted">题库里没有这题，正在自动去网上找答案…</p>
+<div class="onlineBox" style="margin-top:10px"><p class="muted">正在网上找答案…</p></div>`;
 }else{
 const item=best.item;
 const ansText=item.answer||"";
 box.innerHTML=`<h2>找到答案 <span class="badge">相似度 ${best.score}</span> <span class="badge">${esc(item.type||"")}</span> <span class="small">${esc(item.source||"")}</span></h2>
 <p class="qtext">${esc(item.question)}</p>${optHtml(item,true)}
 <p>答案：<span class="answer-big">${esc(ansText)}</span></p>${item.explain?`<p class="muted">解析：${esc(item.explain)}</p>`:""}
-${hits[1]&&hits[1].score>=0.4?`<details><summary>其他候选（相似度 ${hits[1].score} / ${hits[2]?hits[2].score:"—"}）</summary><p class="qtext">${esc(hits[1].item.question)}</p><p>答案：<b>${esc(hits[1].item.answer||"")}</b></p></details>`:""}
 <p class="small">来源：${source} · 识别文字与题库原文有出入时，以上题原文和答案为准。</p>`;
 }
 return box;
@@ -370,17 +371,35 @@ for(const q of qs){
 const hits=searchLocal(q);
 box.appendChild(resultCard(q,hits,"本地题库"));
 all.push({q,hit:hits[0]?{question:hits[0].item.question,answer:hits[0].item.answer,score:hits[0].score}:null});
-// 自动联网兜底：仅在开启、在线、有 Key、本地没匹配到时
+// 自动联网兜底：本地没匹配到、联网开着、在线时自动网上找答案（有 Key 走 AI，没 Key 走网页搜索）
 const s=settings();
-if(s.online&&s.key&&navigator.onLine&&(!hits[0]||hits[0].score<s.th)){
+if(s.online&&navigator.onLine&&(!hits[0]||hits[0].score<s.th)){
 const card=box.lastElementChild; const ob=card.querySelector(".onlineBox");
-if(ob) await onlineSolve(q,ob);
+if(ob){if(s.key)await onlineSolve(q,ob);else await webSearchAuto(q,ob)}
 }
 }
 saveHistory(qs.join("\n---\n"),all);
 box.scrollIntoView({behavior:"smooth",block:"start"});
 }
 $("#btnSearch").onclick=()=>doSearch();
+function parseBingResults(html){
+try{const doc=new DOMParser().parseFromString(html,"text/html");return [...doc.querySelectorAll("li.b_algo")].slice(0,5).map(li=>{const a=li.querySelector("h2 a");const p=li.querySelector(".b_caption p")||li.querySelector("p");return{title:a?a.textContent.trim():"",url:a?a.href:"",snippet:p?p.textContent.trim():""}}).filter(x=>x.title&&x.url)}catch(e){return[]}
+}
+function fetchTimeout(url,ms){const c=new AbortController();const t=setTimeout(()=>c.abort(),ms);return fetch(url,{signal:c.signal}).finally(()=>clearTimeout(t))}
+async function webSearchAuto(q, container){
+const query=q.slice(0,80);
+try{
+const r=await fetchTimeout("https://api.allorigins.win/raw?url="+encodeURIComponent("https://www.bing.com/search?q="+encodeURIComponent(query)),9000);
+if(r.ok){const res=parseBingResults(await r.text());
+if(res.length){container.innerHTML=`<h3>网上找到的相关结果 <span class="badge online">联网</span></h3>`+res.map(x=>`<p class="small"><a href="${esc(x.url)}" target="_blank" style="color:#7dd3fc">${esc(x.title)}</a><br>${esc(x.snippet)}</p>`).join("")+`<p class="small">以上为网页搜索摘要，答案请以打开的原文为准。</p>`;return}}
+}catch(e){}
+try{
+const r=await fetchTimeout("https://api.duckduckgo.com/?q="+encodeURIComponent(query)+"&format=json&no_html=1",8000);
+if(r.ok){const j=await r.json();const abs=(j.AbstractText||"").trim();
+if(abs){container.innerHTML=`<h3>网上找到的答案 <span class="badge online">联网</span></h3><p>${esc(abs)}</p>`;return}}
+}catch(e){}
+container.innerHTML=`<p class="muted">没能直接取回网页结果（网络或搜索服务不可达），请点下面按钮在 Bing / Google 里看。</p><div class="row"><button class="btn secondary" onclick="window.open('https://www.bing.com/search?q='+encodeURIComponent(${JSON.stringify(query)}),'_blank')">Bing 搜索</button><button class="btn secondary" onclick="window.open('https://www.google.com/search?q='+encodeURIComponent(${JSON.stringify(query)}),'_blank')">Google 搜索</button></div>`;
+}
 async function onlineSolve(q, container){
 const s=settings();
 container.innerHTML=`<p class="muted">正在联网 AI 解题…</p>`;
@@ -483,11 +502,12 @@ for(const sn of wb.SheetNames){const rows=XLSX.utils.sheet_to_json(wb.Sheets[sn]
 else if(name.endsWith(".json")){list=parseJSON(await file.text());say(`📄 ${file.name}：识别 ${list.length} 题`)}
 else{list=parseTXT(await file.text());say(`📄 ${file.name}：识别 ${list.length} 题`)}
 list=list.map(q=>({...q,id:qid(q),source:"导入 "+file.name}));
-// 去重
-const seen=new Set(BANK.map(q=>q.id));const fresh=list.filter(q=>!seen.has(q.id));
-if(fresh.length){await dbPutMany(fresh);BANK=BANK.concat(fresh);localStorage.setItem("qa-last-import",new Date().toLocaleString()+" · "+file.name)}
-localStorage.setItem("qa-last-import-result",file.name+"：新增 "+fresh.length+" 题，重复 "+(list.length-fresh.length)+" 题，当前共 "+BANK.length+" 题");updateBankUI();say(`✅ ${file.name}：新增 ${fresh.length} 题，重复 ${list.length-fresh.length} 题，当前共 ${BANK.length} 题`);
-toast("导入完成：新增 "+fresh.length+" 题");
+// 同文件重新导入 = 整文件替换：先删掉这个文件上次导入的行（旧 id 只取题干前 40 字，19 道农商行题互相顶掉、旧版解析出的坏数据也清不掉），再全量写入
+const oldIds=BANK.filter(q=>q.source==="导入 "+file.name).map(q=>q.id);
+await dbDeleteMany(oldIds);BANK=BANK.filter(q=>q.source!=="导入 "+file.name);
+await dbPutMany(list);BANK=BANK.concat(list);localStorage.setItem("qa-last-import",new Date().toLocaleString()+" · "+file.name);
+localStorage.setItem("qa-last-import-result",file.name+"：导入 "+list.length+" 题（替换了上次的 "+oldIds.length+" 条），当前共 "+BANK.length+" 题");updateBankUI();say(`✅ ${file.name}：导入 ${list.length} 题（替换了上次的 ${oldIds.length} 条），当前共 ${BANK.length} 题`);
+toast("导入完成：共 "+list.length+" 题");
 }catch(e){localStorage.setItem("qa-last-import-result","❌ "+file.name+" 导入失败："+e.message);updateBankUI();say(`❌ ${file.name} 导入失败：${e.message}`);toast("导入失败："+e.message)}
 }
 $("#fileBank").onchange=e=>{[...e.target.files].forEach(importFile);e.target.value=""};
