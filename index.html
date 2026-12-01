@@ -42,6 +42,9 @@ label{display:block;font-size:13px;color:var(--muted);margin:10px 0 5px}
 .cam{position:relative;background:#000;border-radius:18px;overflow:hidden;width:100%;height:clamp(320px,48vh,460px);margin:0 auto}
 .cam video,.cam img{width:100%;height:100%;object-fit:cover;display:block}
 .frame{position:absolute;left:4%;right:4%;top:5%;bottom:5%;border:3px solid rgba(255,255,255,.95);border-radius:14px;pointer-events:none;box-shadow:0 0 0 9999px rgba(0,0,0,.35)}
+.frame.mode-single{left:4%;right:4%;top:28%;bottom:28%}
+.frame.mode-multi{left:13%;right:13%;top:4%;bottom:4%}
+.frame.mode-cross{left:4%;right:4%;top:5%;bottom:5%}
 .frame::after{content:"把题目放进框里";position:absolute;left:50%;transform:translateX(-50%);top:10px;color:#fff;font-size:14px;font-weight:700;white-space:nowrap;background:rgba(0,0,0,.55);padding:5px 12px;border-radius:999px}
 .modebar{display:flex;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:3px;gap:4px;margin:8px 0 0}
 .modebar button{flex:1;border:0;background:transparent;color:var(--muted);padding:9px 0;border-radius:9px;font-size:15px;white-space:nowrap}
@@ -89,7 +92,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v2.0</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v2.1</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -305,7 +308,9 @@ function updateBankUI(){$("#bankCount").textContent=BANK.length+" 题";$("#bankM
 $$("footer button").forEach(b=>b.onclick=()=>{$$("footer button").forEach(x=>x.classList.remove("active"));b.classList.add("active");["search","bank","history","settings"].forEach(p=>$("#page-"+p).classList.toggle("hidden",p!==b.dataset.page));if(b.dataset.page==="history")renderHistory();if(b.dataset.page==="search"&&!stream)startCam({silent:true})});
 function netState(){const on=navigator.onLine;const p=$("#netPill");p.textContent=on?"● 在线":"● 离线";p.className="pill "+(on?"on":"off")}
 addEventListener("online",netState);addEventListener("offline",netState);netState();
-$$(".modebar button").forEach(b=>b.onclick=()=>{$$(".modebar button").forEach(x=>x.classList.remove("active"));b.classList.add("active")});
+function updateFrameShape(){const f=$("#frameHint");if(!f)return;const m=curMode();f.classList.remove("mode-single","mode-multi","mode-cross");f.classList.add("mode-"+m)}
+$$(".modebar button").forEach(b=>b.onclick=()=>{$$(".modebar button").forEach(x=>x.classList.remove("active"));b.classList.add("active");updateFrameShape()});
+updateFrameShape();
 function curMode(){return document.querySelector(".modebar button.active").dataset.mode}
 /* ================= 相机 ================= */
 let stream=null, torchOn=false, lastBlob=null;
@@ -366,19 +371,6 @@ return entries.map(([k,v])=>{
 const isAns=ans.includes(k)||(ans==="对"&&k==="A")||(ans==="错"&&k==="B");
 return `<div class="opt ${showAnswer&&isAns?"correct":""}"><b>${esc(k)}.</b> ${esc(v)} ${showAnswer&&isAns?' <span class="badge">✓ 答案</span>':""}</div>`}).join("");
 }
-function saveFeedback(item,good){const f=JSON.parse(localStorage.getItem("qa-feedback")||"[]");f.unshift({q:item.question,a:item.answer,good,t:new Date().toLocaleString()});localStorage.setItem("qa-feedback",JSON.stringify(f.slice(0,100)));toast(good?"感谢反馈":"已记录，会改进匹配")}
-function toggleWrong(item,btn){const w=JSON.parse(localStorage.getItem("qa-wrong")||"[]");const i=w.findIndex(x=>x.question===item.question);if(i>=0){w.splice(i,1);btn.textContent="＋ 加错题本";toast("已移出错题本")}else{w.unshift({question:item.question,answer:item.answer,options:item.options,type:item.type,t:new Date().toLocaleString()});btn.textContent="✓ 已在错题本";toast("已加入错题本")}localStorage.setItem("qa-wrong",JSON.stringify(w.slice(0,200)))}
-async function askTeacher(item,query,box){
-const s=settings();
-if(!s.key){toast("请先在设置里填 API Key 才能问 AI 老师");return}
-box.innerHTML=`<p class="muted">AI老师正在讲…</p>`;
-try{
-const r=await fetch(s.base+"/chat/completions",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+s.key},body:JSON.stringify({model:s.model,messages:[{role:"system",content:"你是AI老师，只讲这道题，不讲别的。回答简短，只讲关键点。"}, {role:"user",content:"题目："+item.question+"\n答案："+(item.answer||"")+"\n学生问题："+query}],temperature:0.2})});
-if(!r.ok)throw new Error("接口返回 "+r.status);
-const j=await r.json();const txt=j.choices?.[0]?.message?.content||"";
-box.innerHTML=`<p class="explain-text">${esc(txt).replace(/\n/g,"<br>")}</p>`;
-}catch(e){box.innerHTML=`<p class="muted">问 AI 老师失败：${esc(e.message)}</p>`}
-}
 function resultCard(q, hits, source){
 const best=hits[0];
 const box=document.createElement("div");box.className="card";
@@ -393,24 +385,16 @@ const item=best.item;
 const ansText=item.answer||"";
 const ansLetters=ansText.toUpperCase().replace(/[^A-H]/g,"");
 const correctOptText=ansLetters.split("").map(L=>(item.options||{})[L]).filter(Boolean).join("；");
-const inWrong=(JSON.parse(localStorage.getItem("qa-wrong")||"[]")).some(x=>x.question===item.question);
 box.innerHTML=`<span class="type-badge">${esc(item.type||"单选")}</span>
 <p class="qtext">${esc(item.question)}</p>${optHtml(item,true)}
 <div class="seg"><button class="seg-btn active" data-mode="fast">极速解题</button><button class="seg-btn" data-mode="deep">深度解题</button></div>
 <div class="ans-title">✦ 答案</div>
 <div class="ans-big">${esc(ansText)}${correctOptText?` <span class="ans-opt">${esc(correctOptText)}</span>`:""}</div>
 <div class="explain-sec hidden"><div class="ans-title">解析</div><p class="explain-text">${item.explain?esc(item.explain):"本题暂无解析。"}</p></div>
-<div class="row" style="margin-top:14px"><button class="btn secondary" data-act="good">👍 满意</button><button class="btn secondary" data-act="bad">👎 不满意</button></div>
-<div class="row"><button class="btn" data-act="retake">📷 再拍一题</button><button class="btn secondary" data-act="wrong">${inWrong?"✓ 已在错题本":"＋ 加错题本"}</button></div>
-<div class="ask-box"><div class="ans-title" style="font-size:17px">AI老师1v1讲解</div><div class="row"><input type="text" placeholder="本题有不懂，随时问我" style="flex:1"><button class="btn" data-act="ask" style="width:auto">问</button></div><div class="ask-res"></div></div>
-<p class="small">来源：${source} · 相似度 ${best.score}</p>`;
+<div class="row" style="margin-top:14px"><button class="btn" data-act="retake">📷 再拍一题</button></div>`;
 const segBtns=box.querySelectorAll(".seg-btn");const expSec=box.querySelector(".explain-sec");
 segBtns.forEach(b=>b.onclick=()=>{segBtns.forEach(x=>x.classList.remove("active"));b.classList.add("active");expSec.classList.toggle("hidden",b.dataset.mode==="fast")});
-box.querySelector('[data-act="good"]').onclick=e=>{saveFeedback(item,true);e.target.disabled=true;box.querySelector('[data-act="bad"]').disabled=true};
-box.querySelector('[data-act="bad"]').onclick=e=>{saveFeedback(item,false);e.target.disabled=true;box.querySelector('[data-act="good"]').disabled=true};
 box.querySelector('[data-act="retake"]').onclick=()=>{retake();window.scrollTo({top:0,behavior:"smooth"})};
-box.querySelector('[data-act="wrong"]').onclick=e=>toggleWrong(item,e.target);
-box.querySelector('[data-act="ask"]').onclick=()=>{const inp=box.querySelector(".ask-box input");const query=inp.value.trim();if(!query){toast("先输入你的问题");return}askTeacher(item,query,box.querySelector(".ask-res"))};
 }
 return box;
 }
