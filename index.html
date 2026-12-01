@@ -79,7 +79,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v1.9</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -141,6 +141,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </div>
 <div class="row" style="margin-top:8px">
 <button class="btn ghost" id="btnClearBank">清空导入的题库</button>
+<button class="btn ghost" id="btnRestoreBank">恢复内置 700 题</button>
 <button class="btn ghost" id="btnViewBank">查看前 20 题</button>
 </div>
 <div id="importLog"></div>
@@ -278,8 +279,18 @@ const DEMO=[
 {q:"生产经营单位的主要负责人对本单位的安全生产工作全面负责。",o:{A:"对",B:"错"},a:"A",t:"判断"},
 {q:"在潮湿环境下作业，照明灯具的电压不得超过多少伏？",o:{A:"220V",B:"110V",C:"36V",D:"12V"},a:"D",t:"单选"}];
 let BANK=[];
-async function loadBank(){BANK=await dbAll();if(!BANK.length){BANK=DEMO.map((d,i)=>({id:"demo_"+i,question:d.q,options:d.o,answer:d.a,type:d.t,source:"内置演示"}));await dbPutMany(BANK)}updateBankUI()}
-function updateBankUI(){$("#bankCount").textContent=BANK.length+" 题";$("#bankMeta").textContent="共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，导入 "+BANK.filter(q=>q.source!=="内置演示").length+" 题）";$("#bankTime").textContent=localStorage.getItem("qa-last-import")||"—";const il=$("#importLast");if(il)il.textContent=localStorage.getItem("qa-last-import-result")||"—";const w=$("#xlsxWarn");if(w)w.classList.toggle("hidden",typeof XLSX!=="undefined")}
+async function seedBuiltin(){
+if(localStorage.getItem("qa-builtin-bank")==="off"||localStorage.getItem("qa-builtin-bank")==="done")return false;
+try{const r=await fetch("bank700.json");if(!r.ok)return false;
+const arr=await r.json();
+const list=arr.map(q=>({...q,id:qid(q),source:"内置题库"})).filter(q=>q.question&&q.question.length>3);
+const seen=new Set(BANK.map(q=>q.id));const fresh=list.filter(q=>!seen.has(q.id));
+if(fresh.length){await dbPutMany(fresh);BANK=BANK.concat(fresh)}
+localStorage.setItem("qa-builtin-bank","done");return true;
+}catch(e){return false}
+}
+async function loadBank(){BANK=await dbAll();if(!BANK.length){BANK=DEMO.map((d,i)=>({id:"demo_"+i,question:d.q,options:d.o,answer:d.a,type:d.t,source:"内置演示"}));await dbPutMany(BANK)}await seedBuiltin();updateBankUI()}
+function updateBankUI(){$("#bankCount").textContent=BANK.length+" 题";$("#bankMeta").textContent="共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，内置题库 "+BANK.filter(q=>q.source==="内置题库").length+" 题，导入 "+BANK.filter(q=>q.source!=="内置演示"&&q.source!=="内置题库").length+" 题）";$("#bankTime").textContent=localStorage.getItem("qa-last-import")||"—";const il=$("#importLast");if(il)il.textContent=localStorage.getItem("qa-last-import-result")||"—";const w=$("#xlsxWarn");if(w)w.classList.toggle("hidden",typeof XLSX!=="undefined")}
 /* ================= 导航 / 联网状态 ================= */
 $$("footer button").forEach(b=>b.onclick=()=>{$$("footer button").forEach(x=>x.classList.remove("active"));b.classList.add("active");["search","bank","history","settings"].forEach(p=>$("#page-"+p).classList.toggle("hidden",p!==b.dataset.page));if(b.dataset.page==="history")renderHistory();if(b.dataset.page==="search"&&!stream)startCam({silent:true})});
 function netState(){const on=navigator.onLine;const p=$("#netPill");p.textContent=on?"● 在线":"● 离线";p.className="pill "+(on?"on":"off")}
@@ -518,7 +529,8 @@ const csv="题目,选项A,选项B,选项C,选项D,答案,类型\n\"使用灭火�
 const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv"}));a.download="示例题库.csv";a.click();
 };
 $("#btnExportBank").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(BANK,null,2)],{type:"application/json"}));a.download="题库导出.json";a.click()};
-$("#btnClearBank").onclick=async()=>{if(!confirm("确定清空导入的题库吗？内置演示题会保留。"))return;const demo=BANK.filter(q=>q.source==="内置演示");await dbClear();await dbPutMany(demo);BANK=demo;updateBankUI();toast("已清空导入题库")};
+$("#btnClearBank").onclick=async()=>{if(!confirm("确定清空导入的题库吗？内置演示题会保留。"))return;const demo=BANK.filter(q=>q.source==="内置演示");await dbClear();await dbPutMany(demo);BANK=demo;localStorage.setItem("qa-builtin-bank","off");updateBankUI();toast("已清空导入题库")};
+$("#btnRestoreBank").onclick=async()=>{localStorage.removeItem("qa-builtin-bank");const ok=await seedBuiltin();updateBankUI();toast(ok?"已恢复内置 700 题":"恢复失败，请联网后重试")};
 $("#btnViewBank").onclick=()=>{$("#bankPreview").innerHTML="<h3>前 20 题</h3>"+BANK.slice(0,20).map((q,i)=>`<p class="small">${i+1}. ${esc(q.question)} <b>答案 ${esc(q.answer||"—")}</b></p>`).join("")};
 $("#btnBankSearch").onclick=()=>{const raw=$("#bankSearchInput").value.trim();const box=$("#bankSearchRes");if(!raw){box.innerHTML="<p class='muted'>先输入几个关键字。</p>";return}
 const kws=raw.split(/[\s,，、]+/).map(k=>norm(k)).filter(k=>k.length>=2);
