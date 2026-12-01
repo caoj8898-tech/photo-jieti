@@ -83,6 +83,9 @@ details{margin-top:8px}summary{cursor:pointer;color:#7cc4ff;font-size:13px}
 pre{background:#0a0e13;border:1px solid var(--line);border-radius:10px;padding:10px;overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-all}
 .hidden{display:none!important}
 .toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:#111827;border:1px solid var(--line);padding:10px 16px;border-radius:99px;z-index:99;white-space:nowrap;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;z-index:99;padding:20px}
+.modal-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px;max-width:440px;width:100%;max-height:82vh;overflow:auto}
+.cam-start{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.55);padding:12px 18px;border-radius:99px;font-size:16px;z-index:5;white-space:nowrap}
 #page-search{display:flex;flex-direction:column;min-height:calc(100dvh - 155px)}
 #page-search>.card:first-child{flex:1;display:flex;flex-direction:column}
 #page-search>.card:first-child .cam{flex:1 1 auto;height:auto;min-height:300px}
@@ -92,7 +95,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v2.9</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v3.0</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -101,9 +104,10 @@ footer button.active{color:#4ade80;font-weight:800}
 <video id="video" playsinline muted autoplay class="hidden"></video>
 <img id="previewImg" class="hidden" alt="已拍题目">
 <div class="frame" id="frameHint"></div>
+<div class="cam-start" id="camStartHint">📷 点这里打开相机</div>
 </div>
 <div class="modebar"><button class="active" data-mode="single">单题</button><button data-mode="multi">多题</button><button data-mode="cross">跨页题</button></div>
-<div id="camError" class="hidden" style="margin-top:10px;padding:12px;border:1px solid #78350f;background:#451a03;border-radius:12px;font-size:14px">相机没有自动打开，请点这里重试，并允许相机权限（iPhone 首次会弹权限框）。</div>
+<div id="camError" class="hidden" style="margin-top:10px;padding:12px;border:1px solid #78350f;background:#451a03;border-radius:12px;font-size:14px">相机打不开，点这里重试（首次会弹权限框，点允许）。也可以用相册选图或粘贴截图搜题。</div>
 <div class="camctl">
 <button class="round" id="btnGallery" title="从相册选图">🖼️</button>
 <button class="shutter" id="btnShutter" title="拍照">📷</button>
@@ -191,7 +195,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </div>
 <div class="card">
 <h2>导入题库格式说明</h2>
-<p class="muted">题库页 → 导入题库文件，一次可多选。导入后存在手机本地，没网也能搜；同一文件重新导入会替换掉上次那批，重复题目自动去重。</p>
+<p class="muted">题库页 → 导入题库文件，一次可多选。导入后存在手机本地，没网也能搜；同一文件重新导入会替换掉上次那批，重复题目自动去重。导入时会显示认出几题、共几行；没认全会弹出提示，并自动换种方式再试。</p>
 <p><b>Excel（.xlsx / .xls）</b><br>表头要含“题目/题干、选项、答案”关键字；选项列用 选项1–5 或 选项A–E；多选答案连写，如 ABCDE；一个文件多个表都会读。首次解析需联网加载解析库一次，失败时另存为 CSV 再导。</p>
 <p><b>Word（.docx）</b><br>按题号分题（1. / 1、/ 第1题），没题号时按空行分题；选项写 A. …；末尾写“答案：A”。旧版 .doc 不支持，先在 Word / WPS 里另存为 .docx；首次解析需联网加载解析库一次。</p>
 <p><b>CSV</b><br>和 Excel 一样，表头自动识别；内容含逗号请用英文引号包起来。</p>
@@ -234,6 +238,14 @@ footer button.active{color:#4ade80;font-weight:800}
 <button data-page="settings">⚙️ 设置</button>
 </footer>
 <div class="toast hidden" id="toast"></div>
+<div class="modal hidden" id="importAlert">
+<div class="modal-card">
+<h3 id="importAlertTitle">导入没认全</h3>
+<p class="small" id="importAlertText"></p>
+<div id="importAlertDropped" class="small" style="max-height:140px;overflow:auto;margin-top:8px"></div>
+<div class="row" style="margin-top:14px"><button class="btn" id="btnImportRetry">再试一次（换种方式）</button><button class="btn secondary" id="btnImportAlertOk">知道了</button></div>
+</div>
+</div>
 <script>
 "use strict";
 /* ================= 工具 ================= */
@@ -329,7 +341,7 @@ localStorage.setItem("qa-builtin-bank","done");return true;
 async function loadBank(){BANK=await dbAll();if(!BANK.length){BANK=DEMO.map((d,i)=>({id:"demo_"+i,question:d.q,options:d.o,answer:d.a,type:d.t,source:"内置演示"}));await dbPutMany(BANK)}await seedBuiltin();updateBankUI()}
 function updateBankUI(){renderBankChecks();const bc=$("#bankCountLine");if(bc)bc.textContent="本地题库共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，内置题库 "+BANK.filter(q=>q.source==="内置题库").length+" 题，导入 "+BANK.filter(q=>q.source!=="内置演示"&&q.source!=="内置题库").length+" 题）；已勾选 "+enabledBank().length+" 题";$("#bankCount").textContent=BANK.length+" 题";$("#bankMeta").textContent="共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，内置题库 "+BANK.filter(q=>q.source==="内置题库").length+" 题，导入 "+BANK.filter(q=>q.source!=="内置演示"&&q.source!=="内置题库").length+" 题）";$("#bankTime").textContent=localStorage.getItem("qa-last-import")||"—";const il=$("#importLast");if(il)il.textContent=localStorage.getItem("qa-last-import-result")||"—";const w=$("#xlsxWarn");if(w)w.classList.toggle("hidden",typeof XLSX!=="undefined")}
 /* ================= 导航 / 联网状态 ================= */
-$$("footer button").forEach(b=>b.onclick=()=>{$$("footer button").forEach(x=>x.classList.remove("active"));b.classList.add("active");["search","bank","history","settings"].forEach(p=>$("#page-"+p).classList.toggle("hidden",p!==b.dataset.page));if(b.dataset.page==="history")renderHistory();if(b.dataset.page==="search"&&!stream)startCam({silent:true})});
+$$("footer button").forEach(b=>b.onclick=()=>{$$("footer button").forEach(x=>x.classList.remove("active"));b.classList.add("active");["search","bank","history","settings"].forEach(p=>$("#page-"+p).classList.toggle("hidden",p!==b.dataset.page));if(b.dataset.page==="history")renderHistory()});
 function netState(){const on=navigator.onLine;const p=$("#netPill");p.textContent=on?"● 在线":"● 离线";p.className="pill "+(on?"on":"off")}
 addEventListener("online",netState);addEventListener("offline",netState);netState();
 function updateFrameShape(){const f=$("#frameHint");if(!f)return;const m=curMode();f.classList.remove("mode-single","mode-multi","mode-cross");f.classList.add("mode-"+m)}
@@ -338,8 +350,7 @@ updateFrameShape();
 function curMode(){return document.querySelector(".modebar button.active").dataset.mode}
 /* ================= 相机 ================= */
 let stream=null, torchOn=false, lastBlob=null;
-let camTried=false;
-async function startCam(opts){const silent=opts&&opts.silent;try{if(stream)return true;stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment",width:{ideal:1920},height:{ideal:1440}},audio:false});const v=$("#video");v.srcObject=stream;v.classList.remove("hidden");$("#previewImg").classList.add("hidden");$("#btnRetake").classList.add("hidden");$("#camError").classList.add("hidden");$("#frameHint").style.display="block";await v.play();return true}catch(e){stream=null;$("#camError").classList.remove("hidden");if(!silent){toast("相机打不开：请用 HTTPS 打开并允许相机权限");alert("相机无法开启："+e.message+"\n\n可以改用下方相册选图，或直接粘贴题目文字搜题。")}return false}}
+async function startCam(opts){const silent=opts&&opts.silent;try{if(stream)return true;stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment",width:{ideal:1920},height:{ideal:1440}},audio:false});const v=$("#video");v.srcObject=stream;v.classList.remove("hidden");$("#previewImg").classList.add("hidden");$("#btnRetake").classList.add("hidden");$("#camError").classList.add("hidden");$("#camStartHint").classList.add("hidden");$("#frameHint").style.display="block";await v.play();return true}catch(e){stream=null;$("#camError").classList.remove("hidden");$("#camStartHint").classList.remove("hidden");if(!silent){toast("相机打不开：请用 HTTPS 打开并允许相机权限");alert("相机无法开启："+e.message+"\n\n可以改用下方相册选图，或直接粘贴题目文字搜题。")}return false}}
 function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$("#video").classList.add("hidden")}
 async function retake(){const v=$("#video");$("#previewImg").classList.add("hidden");$("#btnRetake").classList.add("hidden");v.classList.remove("hidden");if(!stream)await startCam();else await v.play()}
 $("#btnRetake").onclick=retake;$("#previewImg").onclick=retake;$("#camError").onclick=()=>startCam();$("#camBox").onclick=e=>{if(!stream)startCam()};
@@ -347,7 +358,7 @@ $("#btnGallery").onclick=()=>$("#filePhoto").click();
 $("#btnTorch").onclick=async()=>{if(!stream)return toast("请先开启相机");const tr=stream.getVideoTracks()[0];try{const cap=tr.getCapabilities();if(!cap.torch)return toast("这台手机不支持手电筒");torchOn=!torchOn;await tr.applyConstraints({advanced:[{torch:torchOn}]});toast(torchOn?"手电筒已开":"手电筒已关")}catch(e){toast("手电筒不可用")}};
 let busy=false;
 function snap(){const v=$("#video");if(busy)return;if(!v.srcObject||v.readyState<2){toast("相机还没打开，正在帮你开…");startCam();return}busy=true;const sh=$("#btnShutter");sh.disabled=true;const c=document.createElement("canvas");const fw=v.videoWidth, fh=v.videoHeight;c.width=fw;c.height=fh;const ctx=c.getContext("2d");ctx.drawImage(v,0,0);c.toBlob(b=>{lastBlob=b;showPreview(b);$("#btnRetake").classList.remove("hidden");const rb=$("#resultBox");rb.innerHTML='<div class="card"><h2>正在识别题目…</h2><p class="muted">已拍照，正在本地识别文字，识别完会自动搜题，不用再点。</p><div class="progress"><i style="width:30%"></i></div></div>';rb.scrollIntoView({behavior:"smooth"});runOCR(b).finally(()=>{busy=false;sh.disabled=false})},"image/jpeg",0.92)}
-function showPreview(blob){const url=URL.createObjectURL(blob);const img=$("#previewImg");img.src=url;img.classList.remove("hidden");$("#video").classList.add("hidden")}
+function showPreview(blob){const url=URL.createObjectURL(blob);const img=$("#previewImg");img.src=url;img.classList.remove("hidden");$("#video").classList.add("hidden");$("#camStartHint").classList.add("hidden")}
 $("#btnShutter").onclick=snap;
 $("#filePhoto").onchange=e=>{const f=e.target.files[0];if(!f)return;lastBlob=f;showPreview(f);runOCR(f);e.target.value=""};
 /* ================= OCR（Tesseract.js，本地跑） ================= */
@@ -518,7 +529,7 @@ $$("#historyList.hist").forEach(el=>el.onclick=()=>{$("#ocrText").value=JSON.par
 $("#btnClearHist").onclick=()=>{localStorage.removeItem("qa-history");renderHistory();toast("历史已清空")};
 /* ================= 题库导入：多格式 ================= */
 function parseOptionsFromText(t){
-const o={};const re=/([A-H])[.、．\s]+([^\n]{1,120}?)(?=\s+[A-H][.、．\s]|\s*\n\s*答案|\s*$)/g;let m;while((m=re.exec(t))!==null){if(!o[m[1]])o[m[1]]=m[2].trim()}return o;
+const o={};const re=/([A-H])(?:[.、．]| +)([^\n]{1,120}?)(?=\s+[A-H](?:[.、．]| +)|\s*答案|\s*(?:\n|$))/g;let m;while((m=re.exec(t))!==null){if(!o[m[1]])o[m[1]]=m[2].trim()}return o;
 }
 function findAnswer(t){
 const m=t.match(/答案[^A-D对错]{0,3}([A-D]{1,4}|对|错|正确|错误)/);if(m)return m[1].replace("正确","对").replace("错误","错");
@@ -532,24 +543,97 @@ const keys=Object.keys(obj).map(k=>String(k));
 const get=(...names)=>{for(const k of keys){if(names.some(n=>k.includes(n)))return String(obj[k]??"").trim()}return ""};
 // 找题干时跳过“类型/题型”列：有的表头叫“题目类型”，按“题目”匹配会错读成类型名（“单选题”3 个字被当成题干丢掉）
 const getQ=(...names)=>{for(const k of keys){if(k.includes("类型")||k.includes("题型"))continue;if(names.some(n=>k.includes(n)))return String(obj[k]??"").trim()}return ""};
-let q=getQ("试题内容","题目","题干","问题","题面"); let ans=get("答案","正确答案","正确选项"); let type=get("类型","题型")||"单选";
+let q=getQ("试题内容","题目","题干","问题","题面"); let ans=get("答案","正确答案","正确选项"); let type=get("类型","题型")||"单选";let qFb=false;
 let opts={};
 const NUM=["一","二","三","四","五","六"];["A","B","C","D","E","F"].forEach((L,i)=>{const v=get("选项"+L,L+"选项","选项"+(i+1),"选项"+NUM[i]);if(v)opts[L]=v})
 if(!Object.keys(opts).length){
 // 选项可能在同一格，或在后面的列里
 const joined=vals.map(String).join("\n");
 opts=parseOptionsFromText(joined);
-if(!q)q=cleanQ(joined.split(/\n\s*A[.、．]/)[0]);
+if(!q){q=cleanQ(joined.split(/\n\s*A[.、．]/)[0]);qFb=true}
 }
-if(!q){const joined=vals.map(String).join(" ");const c=cleanQ(joined);if(c.length>6)q=c}
+if(!q){const joined=vals.map(String).join(" ");const c=cleanQ(joined);if(c.length>6){q=c;qFb=true}}
 if(!ans)ans=findAnswer(vals.map(String).join("\n"));
 if(!q||q.length<4)return null;
+if(qFb&&(q.match(/[A-H][.、．]/g)||[]).length>=2)return null;
 if(!ans&&/对|错/.test(q))ans="";
 if(!Object.keys(opts).length&&/判断/.test(type))opts={A:"对",B:"错"};
 const explain=get("解析","说明","详解")||"";
 const ansNorm=ans.replace(/正确/g,"对").replace(/错误/g,"错");
 return {id:"",question:cleanQ(q).slice(0,500),options:opts,answer:ansNorm.toUpperCase().replace(/[^A-H对错]/g,"").slice(0,6),type:type.slice(0,6)||"单选",source:"导入",explain:explain.slice(0,300)};
 }
+// 宽松行解析：表头认不出来时的兜底。题干取最长格（排除选项格/类型/答案/序号格/表头词格），答案取 A-H/对错格，选项从整行文字里抠
+function looseRow(cells){
+const vals=cells.map(c=>String(c??"").trim());
+const joined=vals.filter(Boolean).join("\n");
+if(!joined)return null;
+let ans="";
+for(const v of vals){
+if(/^[A-H]{1,6}$/.test(v)){ans=v;break}
+if(v==="对"||v==="正确"){ans="对";break}
+if(v==="错"||v==="错误"){ans="错";break}
+}
+let type="单选";
+for(const v of vals){if(/判断/.test(v)){type="判断";break}if(/多选/.test(v)){type="多选";break}}
+let q="";
+for(const v of vals){
+if(v.length<4)continue;
+if(v===ans)continue;
+if(/^(单选|多选|判断|选择|单项选择|多项选择)题?$/.test(v))continue;
+if(/^\d+\.?$/.test(v))continue;
+if(/^(序号|题目|题干|试题内容|选项|标准答案|答案|类型|题型|来源|备注)/.test(v))continue;
+if((v.match(/[A-H][.、．]/g)||[]).length>=2)continue;
+if(v.length>q.length)q=v;
+}
+if(!q||q.length<4)return null;
+let opts=parseOptionsFromText(joined);
+if(!Object.keys(opts).length&&/判断/.test(type))opts={A:"对",B:"错"};
+const a=ans.replace(/正确/g,"对").replace(/错误/g,"错");
+return {question:cleanQ(q).slice(0,500),options:opts,answer:a.toUpperCase().replace(/[^A-H对错]/g,"").slice(0,6),type:type.slice(0,6)||"单选",explain:""};
+}
+// 找表头行：含 题目/题干/试题内容/答案/选项 关键字最多的那行（前 5 行里找）
+function findHeaderRow(arrays){
+let best=-1,bestScore=0;
+for(let i=0;i<Math.min(5,arrays.length);i++){
+const score=arrays[i].reduce((n,c)=>n+(/题目|题干|试题内容|答案|选项/.test(String(c??""))?1:0),0);
+if(score>bestScore){bestScore=score;best=i}
+}
+return bestScore>=2?best:-1;
+}
+// 多策略取最优：candidates 为 [{list,strategy,rows}]，取认出最多的；认全即停
+function pickBest(total,rows,candidates){
+const label=r=>{const cells=(Array.isArray(r)?r:[r]).map(c=>String(c??"").trim()).filter(Boolean);const long=cells.find(c=>c.length>3);return (long||cells.join(" ")||"").slice(0,40)};
+let best={list:[],total,dropped:total,droppedRows:rows.map(label).slice(0,10),strategy:0};
+for(const c of candidates){
+const got=c.list.filter(Boolean);
+if(got.length>best.list.length){
+best={list:got,total,dropped:Math.max(0,total-got.length),droppedRows:c.rows.filter((r,i)=>!c.list[i]).map(label).slice(0,10),strategy:c.strategy};
+if(best.dropped===0)break;
+}
+}
+return best;
+}
+// 多策略解析一个表：方式1 表头对象；方式2 按找到的表头行重建对象；方式3 宽松行解析
+function parseSheetRows(ws){
+const arrays=XLSX.utils.sheet_to_json(ws,{header:1,defval:""});
+const headerIdx=findHeaderRow(arrays);
+const dataRows=(headerIdx>=0?arrays.slice(headerIdx+1):arrays).filter(r=>r.some(c=>String(c??"").trim()!==""));
+const total=dataRows.length;
+const objs=XLSX.utils.sheet_to_json(ws,{defval:""});
+const cands=[{list:objs.map(normRow),strategy:1,rows:objs.map(o=>Object.values(o))}];
+if(headerIdx>=0){
+const head=arrays[headerIdx].map((h,i)=>String(h??"").trim()||("列"+(i+1)));
+cands.push({list:dataRows.map(r=>{const o={};head.forEach((h,i)=>o[h]=r[i]);return normRow(o)}),strategy:2,rows:dataRows});
+}
+cands.push({list:dataRows.map(looseRow),strategy:3,rows:dataRows});
+return pickBest(total,dataRows,cands);
+}
+// 最后的办法：整表当纯文本再解析一次（供“再试一次”用）
+function parseSheetText(ws){
+try{return parseTXT(splitDocxText(XLSX.utils.sheet_to_csv(ws)))}catch(e){return []}
+}
+// 文本类导入的计数：分段数 vs 认出的题数
+function txtReport(text){const blocks=text.split(/\n\s*\n/).map(s=>s.trim()).filter(s=>s.length>6);const list=parseTXT(text);return{list,total:blocks.length,dropped:Math.max(0,blocks.length-list.length),droppedRows:[],strategy:1}}
 function parseTXT(text){
 const blocks=text.split(/\n\s*\n/).map(s=>s.trim()).filter(s=>s.length>6);const out=[];
 for(const b of blocks){
@@ -570,12 +654,16 @@ const opts=Array.isArray(o)?Object.fromEntries(o.map((v,i)=>[String.fromCharCode
 return q?{question:String(q),options:Object.fromEntries(Object.entries(opts).map(([k,v])=>[k,String(v)])),answer:String(r.answer||r.答案||r.correct||"").toUpperCase(),type:String(r.type||r.题型||"单选")}:null;
 }).filter(Boolean);
 }
-function parseCSV(text){
+function csvToRows(text){
 const rows=[];let cur=[""],inQ=false,field="";
 for(let i=0;i<text.length;i++){const c=text[i];
 if(inQ){if(c==='"'){if(text[i+1]==='"'){field+='"';i++}else inQ=false}else field+=c}
 else if(c==='"')inQ=true; else if(c===","){cur.push(field);field=""} else if(c==="\n"){cur.push(field);rows.push(cur);cur=[""];field=""} else if(c!=="\r")field+=c}
 if(field||cur.length>1){cur.push(field);rows.push(cur)}
+return rows;
+}
+function parseCSV(text){
+const rows=csvToRows(text);
 if(!rows.length)return [];
 const head=rows[0].map(h=>String(h).trim());
 const hasHead=/题目|题干|答案|选项/.test(head.join(""));
@@ -614,29 +702,88 @@ async function importFile(file){
 const name=file.name.toLowerCase();const log=$("#importLog");
 const say=m=>{log.innerHTML+=`<p class="small">${esc(m)}</p>`};
 try{
-let list=[];
+let list=[];let report={total:0,dropped:0,droppedRows:[],strategy:1,list:[]};let retryFn=null;
 if(name.endsWith(".xlsx")||name.endsWith(".xls")){
 if(typeof XLSX==="undefined"){const ok=await ensureXLSX();if(!ok)throw new Error("Excel 解析库加载失败（需联网）：请联网后刷新页面重试，或把表格另存为 CSV 再导入")}
 const buf=await file.arrayBuffer();const wb=XLSX.read(buf,{type:"array"});
-for(const sn of wb.SheetNames){const rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{defval:""});const got=rows.map(normRow).filter(Boolean);say(`📊 ${file.name} / 表 ${sn}：识别 ${got.length} 题`);list=list.concat(got)}
-}else if(name.endsWith(".csv")){list=parseCSV(await file.text());say(`📄 ${file.name}：识别 ${list.length} 题`)}
-else if(name.endsWith(".json")){list=parseJSON(await file.text());say(`📄 ${file.name}：识别 ${list.length} 题`)}
-else if(name.endsWith(".docx")){
+let all={list:[],total:0,dropped:0,droppedRows:[],strategy:1};
+for(const sn of wb.SheetNames){const r=parseSheetRows(wb.Sheets[sn]);say(`📊 ${file.name} / 表 ${sn}：识别 ${r.list.length} / 共 ${r.total} 行`);all.list=all.list.concat(r.list);all.total+=r.total;all.dropped+=r.dropped;all.droppedRows=all.droppedRows.concat(r.droppedRows);all.strategy=Math.max(all.strategy,r.strategy)}
+list=all.list;report=all;
+retryFn=async()=>{let extra=[];for(const sn of wb.SheetNames){extra=extra.concat(parseSheetText(wb.Sheets[sn]))}return extra};
+}else if(name.endsWith(".csv")){
+const text=await file.text();const rows=csvToRows(text);
+const head=rows[0].map(h=>String(h).trim());
+const hasHead=/题目|题干|答案|选项/.test(head.join(""));
+const dataRows=rows.slice(hasHead?1:0).filter(r=>r.some(c=>String(c??"").trim()!==""));
+const s1=dataRows.map(r=>{const obj={};r.forEach((v,i)=>obj[head[i]||("列"+(i+1))]=v);return normRow(obj)});
+const r=pickBest(dataRows.length,dataRows,[{list:s1,strategy:1,rows:dataRows},{list:dataRows.map(looseRow),strategy:3,rows:dataRows}]);
+list=r.list;report=r;
+say(`📄 ${file.name}：识别 ${list.length} / 共 ${report.total} 行`);
+retryFn=async()=>parseTXT(splitDocxText(text));
+}else if(name.endsWith(".json")){
+const text=await file.text();const j=JSON.parse(text);const arr=Array.isArray(j)?j:(j.questions||j.data||j.bank||[]);
+list=parseJSON(text);
+report={total:arr.length,dropped:Math.max(0,arr.length-list.length),droppedRows:arr.filter(it=>typeof it==="object"&&it&&!(it.question||it.title||it.q||it.题干||it.题目)).slice(0,10).map(it=>JSON.stringify(it).slice(0,40)),strategy:1,list};
+say(`📄 ${file.name}：识别 ${list.length} / 共 ${report.total} 条`);
+}else if(name.endsWith(".docx")){
 if(typeof mammoth==="undefined"){const ok=await ensureMammoth();if(!ok)throw new Error("Word 解析库加载失败（需联网）：请联网后刷新页面重试，或把文档另存为 TXT 再导入")}
 const buf=await file.arrayBuffer();
 const res=await mammoth.extractRawText({arrayBuffer:buf});
-list=parseTXT(splitDocxText(res.value));say(`📄 ${file.name}：识别 ${list.length} 题`)
+const r=txtReport(splitDocxText(res.value));
+list=r.list;report=r;
+say(`📄 ${file.name}：识别 ${list.length} / 共 ${report.total} 段`);
+retryFn=async()=>parseTXT(res.value);
+}else{
+const text=await file.text();
+const r=txtReport(text);
+list=r.list;report=r;
+say(`📄 ${file.name}：识别 ${list.length} / 共 ${report.total} 段`);
+retryFn=async()=>parseTXT(splitDocxText(text));
 }
-else{list=parseTXT(await file.text());say(`📄 ${file.name}：识别 ${list.length} 题`)}
 list=list.map(q=>({...q,id:qid(q),source:"导入 "+file.name}));
-// 同文件重新导入 = 整文件替换：先删掉这个文件上次导入的行（旧 id 只取题干前 40 字，19 道农商行题互相顶掉、旧版解析出的坏数据也清不掉），再全量写入
 const oldIds=BANK.filter(q=>q.source==="导入 "+file.name).map(q=>q.id);
 await dbDeleteMany(oldIds);BANK=BANK.filter(q=>q.source!=="导入 "+file.name);
-await dbPutMany(list);BANK=BANK.concat(list);localStorage.setItem("qa-last-import",new Date().toLocaleString()+" · "+file.name);
-localStorage.setItem("qa-last-import-result",file.name+"：导入 "+list.length+" 题（替换了上次的 "+oldIds.length+" 条），当前共 "+BANK.length+" 题");updateBankUI();say(`✅ ${file.name}：导入 ${list.length} 题（替换了上次的 ${oldIds.length} 条），当前共 ${BANK.length} 题`);
+await dbPutMany(list);BANK=BANK.concat(list);
+const resLine=file.name+"：导入 "+list.length+" 题（替换了上次的 "+oldIds.length+" 条），当前共 "+BANK.length+" 题"+(report.dropped>0?"；⚠️ 共 "+report.total+" 行，只认出 "+list.length+" 题，"+report.dropped+" 行没认出来":"");
+localStorage.setItem("qa-last-import",new Date().toLocaleString()+" · "+file.name);
+localStorage.setItem("qa-last-import-result",resLine);updateBankUI();
+say(`✅ ${file.name}：导入 ${list.length} 题（替换了上次的 ${oldIds.length} 条），当前共 ${BANK.length} 题`);
+if(report.dropped>0){
+say(`⚠️ ${file.name}：共 ${report.total} 行，只认出 ${list.length} 题，${report.dropped} 行没认出来，已自动换了 ${report.strategy} 种方式再试`);
+showImportAlert(file.name,report,retryFn);
+}else{
 toast("导入完成：共 "+list.length+" 题");
+}
 }catch(e){localStorage.setItem("qa-last-import-result","❌ "+file.name+" 导入失败："+e.message);updateBankUI();say(`❌ ${file.name} 导入失败：${e.message}`);toast("导入失败："+e.message)}
 }
+let lastImportRetry=null,lastImportSource="";
+function showImportAlert(fileName,report,retryFn){
+lastImportRetry=retryFn||null;lastImportSource="导入 "+fileName;
+$("#importAlertTitle").textContent="导入没认全";
+$("#importAlertText").textContent=`${fileName}：共 ${report.total} 行，只认出 ${report.list.length} 题，还有 ${report.dropped} 行没认出来。已经自动换了 ${report.strategy} 种方式再试，这是目前最好的结果。`;
+const d=$("#importAlertDropped");
+d.innerHTML=report.droppedRows&&report.droppedRows.length?("<b>没认出来的行（前 10 行）：</b><br>"+report.droppedRows.slice(0,10).map(r=>esc(r)).join("<br>")):"<span class='muted'>没认出来的行大多是空行或说明文字，也可能只是格式太特别。</span>";
+$("#btnImportRetry").style.display=lastImportRetry?"":"none";
+$("#importAlert").classList.remove("hidden");
+}
+$("#btnImportAlertOk").onclick=()=>$("#importAlert").classList.add("hidden");
+$("#btnImportRetry").onclick=async()=>{
+const btn=$("#btnImportRetry");if(!lastImportRetry)return;
+btn.disabled=true;btn.textContent="正在再试…";
+try{
+const extra=(await lastImportRetry()).map(q=>({...q,id:qid(q),source:lastImportSource}));
+const fresh=extra.filter(q=>!BANK.some(b=>b.id===q.id));
+if(fresh.length){
+await dbPutMany(fresh);BANK=BANK.concat(fresh);updateBankUI();
+$("#importAlertText").textContent=`再试一次找回了 ${fresh.length} 题，现在本地题库共 ${BANK.length} 题。`;
+toast("又找回 "+fresh.length+" 题");
+}else{
+$("#importAlertText").textContent="再试一次也没找回更多。这几行可能不是题目（比如说明文字、空行），可以忽略；如果里面有真题，把文件发给开发者看看。";
+}
+}catch(e){
+$("#importAlertText").textContent="再试失败："+e.message;
+}finally{btn.disabled=false;btn.textContent="再试一次（换种方式）"}
+};
 $("#fileBank").onchange=e=>{[...e.target.files].forEach(importFile);e.target.value=""};
 $("#btnSample").onclick=()=>{
 const csv="题目,选项A,选项B,选项C,选项D,答案,类型\n\"使用灭火器时应对准火焰的什么部位？\",火焰上部,火焰中部,火焰根部,火焰周围,C,单选\n\"发现有人触电，首先应？\",直接用手拉开,立即切断电源,用水泼,大声呼救,B,单选\n\"安全生产法规定，从业人员发现直接危及人身安全的紧急情况时，有权停止作业或者在采取可能的应急措施后撤离。\",对,错,,,A,判断\n";
@@ -655,8 +802,7 @@ function loadSettings(){$("#setLocalFirst").checked=settings().localFirst;$("#se
 $("#btnSaveSettings").onclick=()=>{localStorage.setItem("qa-local-first",$("#setLocalFirst").checked?"1":"0");localStorage.setItem("qa-online",$("#setOnline").checked?"1":"0");localStorage.setItem("qa-base",$("#setBaseUrl").value.trim());localStorage.setItem("qa-key",$("#setApiKey").value.trim());localStorage.setItem("qa-model",$("#setModel").value.trim());localStorage.setItem("qa-th",$("#setThreshold").value);toast("设置已保存（只存本机）")};
 /* ================= 启动 ================= */
 loadBank();loadSettings();
-if(!camTried){camTried=true;startCam({silent:true}).then(ok=>{if(ok){getWorker().catch(()=>{})}})}
-document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!$("#page-search").classList.contains("hidden")&&!stream)startCam({silent:true})});
+document.addEventListener("pointerdown",function warm(){document.removeEventListener("pointerdown",warm);try{getWorker().catch(()=>{})}catch(e){}},{once:true});
 if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").catch(()=>{})}
 /* ================= 版本与更新 ================= */
 function curVersion(){const m=(document.querySelector("header").textContent.match(/v(\d+)\.(\d+)/)||[]);return m.length?[+m[1],+m[2]]:[0,0]}
