@@ -90,7 +90,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v3.6</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v3.7</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -282,7 +282,7 @@ while(i<lines.length&&/模拟考试|第\s*\d+\s*\/\s*\d+\s*题|^\s*(单选|多�
 if(i>0)s=lines.slice(i).join("\n");
 const m=s.search(/\n\s*[A-D][.、．\s]/);
 if(m>0)s=s.slice(0,m);
-else{const m2=s.search(/(^|\n)\s*[A-D][\u4e00-\u9fa5]/);if(m2>0)s=s.slice(0,m2)}
+else{const m2=s.search(/(^|\n)\s*[A-D][\u4e00-\u9fa5]/);if(m2>0)s=s.slice(0,m2);else{const bm=s.search(/（\s*）\s*[。．\n]|\(\s*\)\s*[。．\n]/);if(bm>0)s=s.slice(0,bm+2)}}
 const qm=s.search(/[?？]/);
 if(qm>10)s=s.slice(0,qm+1);
 return s.replace(/\n/g," ").trim();
@@ -319,6 +319,22 @@ const oo=ocrOpts||parseOptionsFromText(q);
 const om=optionMatch(oo,bankItem.options);
 if(om!==null&&Object.keys(oo).length>=2)best=Math.min(best,Math.round((0.4+0.6*om)*100)/100);
 }
+// v3.7: 选项文本铁证——选项字母被 OCR 认丢时（A. 变成 "他"），选项文本
+// 本身还在照片里；候选的选项文本都出现在照片里，就把分抬到可信线以上。
+// 只抬分、不压分，所以照片里没拍到选项时什么都不发生。
+if(best>=0.5&&bankItem&&bankItem.options){
+const entries=Object.entries(bankItem.options).filter(([,v])=>norm(v).length>=8);
+if(entries.length>=2){
+const hit=entries.filter(([,v])=>bestWindowDice(v,a)>=0.6).length;
+if(hit/entries.length>=0.75)best=Math.max(best,0.95);
+}
+}
+return best;
+}
+function bestWindowDice(opt,ocr){
+const b=norm(opt);const L=b.length;if(L<8||!ocr)return 0;
+const bb=bigrams(b);let best=0;
+for(let i=0;i+L<=ocr.length;i+=3){const d=dice(bb,bigrams(ocr.slice(i,i+L)));if(d>best)best=d;if(best>=0.9)break;}
 return best;
 }
 function optionMatch(ocrOpts,candOpts){
