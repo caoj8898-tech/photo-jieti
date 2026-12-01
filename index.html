@@ -125,6 +125,11 @@ footer button.active{color:#4ade80;font-weight:800}
 <p class="muted">支持一次导入多种格式，导入后存在手机本地，没网也能搜。重复题目会自动去重。</p>
 <div class="kv"><span>当前题库</span><b id="bankMeta">内置演示题 12 题</b></div>
 <div class="kv"><span>最后导入</span><b id="bankTime">—</b></div>
+<div class="kv"><span>上次导入结果</span><b id="importLast">—</b></div>
+<div id="xlsxWarn" class="hidden" style="margin-top:8px;padding:10px;border:1px solid #78350f;background:#451a03;border-radius:10px;font-size:13px">⚠️ Excel 解析库没加载上（需要联网）：现在导入 Excel 会失败。请联网后刷新页面，或把表格另存为 CSV 再导入。</div>
+<label style="margin-top:10px">在题库里查一下（不用拍照）</label>
+<div class="row"><input id="bankSearchInput" type="text" placeholder="输入几个关键字，如：保证合同" style="flex:1"><button class="btn" id="btnBankSearch">查题库</button></div>
+<div id="bankSearchRes"></div>
 <label>导入题库文件（可多选）</label>
 <input type="file" id="fileBank" accept=".xlsx,.xls,.csv,.json,.txt,.md" multiple>
 <p class="small">支持：Excel (.xlsx /.xls)、CSV、JSON、TXT / Markdown。Excel/CSV 会自动识别“题目 / 选项 / 答案”列；TXT 按空行分题，支持 “答案：A” 这种写法。</p>
@@ -271,7 +276,7 @@ const DEMO=[
 {q:"在潮湿环境下作业，照明灯具的电压不得超过多少伏？",o:{A:"220V",B:"110V",C:"36V",D:"12V"},a:"D",t:"单选"}];
 let BANK=[];
 async function loadBank(){BANK=await dbAll();if(!BANK.length){BANK=DEMO.map((d,i)=>({id:"demo_"+i,question:d.q,options:d.o,answer:d.a,type:d.t,source:"内置演示"}));await dbPutMany(BANK)}updateBankUI()}
-function updateBankUI(){$("#bankCount").textContent=BANK.length+" 题";$("#bankMeta").textContent="共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，导入 "+BANK.filter(q=>q.source!=="内置演示").length+" 题）";$("#bankTime").textContent=localStorage.getItem("qa-last-import")||"—"}
+function updateBankUI(){$("#bankCount").textContent=BANK.length+" 题";$("#bankMeta").textContent="共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，导入 "+BANK.filter(q=>q.source!=="内置演示").length+" 题）";$("#bankTime").textContent=localStorage.getItem("qa-last-import")||"—";const il=$("#importLast");if(il)il.textContent=localStorage.getItem("qa-last-import-result")||"—";const w=$("#xlsxWarn");if(w)w.classList.toggle("hidden",typeof XLSX!=="undefined")}
 /* ================= 导航 / 联网状态 ================= */
 $$("footer button").forEach(b=>b.onclick=()=>{$$("footer button").forEach(x=>x.classList.remove("active"));b.classList.add("active");["search","bank","history","settings"].forEach(p=>$("#page-"+p).classList.toggle("hidden",p!==b.dataset.page));if(b.dataset.page==="history")renderHistory();if(b.dataset.page==="search"&&!stream)startCam({silent:true})});
 function netState(){const on=navigator.onLine;const p=$("#netPill");p.textContent=on?"● 在线":"● 离线";p.className="pill "+(on?"on":"off")}
@@ -458,13 +463,20 @@ const hasHead=/题目|题干|答案|选项/.test(head.join(""));
 const data=hasHead?rows.slice(1):rows;
 return data.map(r=>{const obj={};r.forEach((v,i)=>obj[head[i]||("列"+(i+1))]=v);return normRow(obj)}).filter(Boolean);
 }
+function loadScript(url){return new Promise((res,rej)=>{const s=document.createElement("script");s.src=url;s.onload=()=>res(true);s.onerror=()=>rej(new Error(url));document.head.appendChild(s)})}
+async function ensureXLSX(){
+if(typeof XLSX!=="undefined")return true;
+const urls=["https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js","https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js","https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"];
+for(const u of urls){try{await loadScript(u);if(typeof XLSX!=="undefined")return true}catch(e){}}
+return typeof XLSX!=="undefined";
+}
 async function importFile(file){
 const name=file.name.toLowerCase();const log=$("#importLog");
 const say=m=>{log.innerHTML+=`<p class="small">${esc(m)}</p>`};
 try{
 let list=[];
 if(name.endsWith(".xlsx")||name.endsWith(".xls")){
-if(typeof XLSX==="undefined")throw new Error("Excel 解析库未加载（需联网加载一次）");
+if(typeof XLSX==="undefined"){const ok=await ensureXLSX();if(!ok)throw new Error("Excel 解析库加载失败（需联网）：请联网后刷新页面重试，或把表格另存为 CSV 再导入")}
 const buf=await file.arrayBuffer();const wb=XLSX.read(buf,{type:"array"});
 for(const sn of wb.SheetNames){const rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{defval:""});const got=rows.map(normRow).filter(Boolean);say(`📊 ${file.name} / 表 ${sn}：识别 ${got.length} 题`);list=list.concat(got)}
 }else if(name.endsWith(".csv")){list=parseCSV(await file.text());say(`📄 ${file.name}：识别 ${list.length} 题`)}
@@ -474,9 +486,9 @@ list=list.map(q=>({...q,id:qid(q),source:"导入 "+file.name}));
 // 去重
 const seen=new Set(BANK.map(q=>q.id));const fresh=list.filter(q=>!seen.has(q.id));
 if(fresh.length){await dbPutMany(fresh);BANK=BANK.concat(fresh);localStorage.setItem("qa-last-import",new Date().toLocaleString()+" · "+file.name)}
-updateBankUI();say(`✅ ${file.name}：新增 ${fresh.length} 题，重复 ${list.length-fresh.length} 题，当前共 ${BANK.length} 题`);
+localStorage.setItem("qa-last-import-result",file.name+"：新增 "+fresh.length+" 题，重复 "+(list.length-fresh.length)+" 题，当前共 "+BANK.length+" 题");updateBankUI();say(`✅ ${file.name}：新增 ${fresh.length} 题，重复 ${list.length-fresh.length} 题，当前共 ${BANK.length} 题`);
 toast("导入完成：新增 "+fresh.length+" 题");
-}catch(e){say(`❌ ${file.name} 导入失败：${e.message}`);toast("导入失败："+e.message)}
+}catch(e){localStorage.setItem("qa-last-import-result","❌ "+file.name+" 导入失败："+e.message);updateBankUI();say(`❌ ${file.name} 导入失败：${e.message}`);toast("导入失败："+e.message)}
 }
 $("#fileBank").onchange=e=>{[...e.target.files].forEach(importFile);e.target.value=""};
 $("#btnSample").onclick=()=>{
@@ -486,6 +498,10 @@ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff
 $("#btnExportBank").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(BANK,null,2)],{type:"application/json"}));a.download="题库导出.json";a.click()};
 $("#btnClearBank").onclick=async()=>{if(!confirm("确定清空导入的题库吗？内置演示题会保留。"))return;const demo=BANK.filter(q=>q.source==="内置演示");await dbClear();await dbPutMany(demo);BANK=demo;updateBankUI();toast("已清空导入题库")};
 $("#btnViewBank").onclick=()=>{$("#bankPreview").innerHTML="<h3>前 20 题</h3>"+BANK.slice(0,20).map((q,i)=>`<p class="small">${i+1}. ${esc(q.question)} <b>答案 ${esc(q.answer||"—")}</b></p>`).join("")};
+$("#btnBankSearch").onclick=()=>{const raw=$("#bankSearchInput").value.trim();const box=$("#bankSearchRes");if(!raw){box.innerHTML="<p class='muted'>先输入几个关键字。</p>";return}
+const kws=raw.split(/[\s,，、]+/).map(k=>norm(k)).filter(k=>k.length>=2);
+const hits=BANK.map(item=>{const n=norm(item.question);const m=kws.filter(k=>n.includes(k)).length;return{item,score:kws.length?m/kws.length:0}}).filter(h=>h.score>0).sort((a,b)=>b.score-a.score).slice(0,5);
+box.innerHTML=hits.length?hits.map(h=>`<p class="small">${esc(h.item.question)} <b>答案 ${esc(h.item.answer||"—")}</b></p>`).join(""):`<p class="muted">题库里没找到含“${esc(raw)}”的题。题库共 ${BANK.length} 题（导入 ${BANK.filter(q=>q.source!=="内置演示").length} 题）。</p>`};
 /* ================= 设置 ================= */
 function loadSettings(){$("#setOnline").checked=settings().online;$("#setBaseUrl").value=settings().base;$("#setApiKey").value=settings().key;$("#setModel").value=settings().model;$("#setThreshold").value=settings().th}
 $("#btnSaveSettings").onclick=()=>{localStorage.setItem("qa-online",$("#setOnline").checked?"1":"0");localStorage.setItem("qa-base",$("#setBaseUrl").value.trim());localStorage.setItem("qa-key",$("#setApiKey").value.trim());localStorage.setItem("qa-model",$("#setModel").value.trim());localStorage.setItem("qa-th",$("#setThreshold").value);toast("设置已保存（只存本机）")};
