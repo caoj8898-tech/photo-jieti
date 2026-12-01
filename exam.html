@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>模拟考试 · 拍照搜题</title>
+<style>
+:root{--bg:#0b0f14;--card:#111827;--card2:#1f2937;--line:#26303d;--text:#e5e7eb;--muted:#9ca3af;--green:#22c55e;--red:#ef4444;--blue:#3b82f6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:640px;margin:0 auto;padding:16px 14px 40px}
+h1{font-size:22px;margin:6px 0 2px}
+.sub{color:var(--muted);font-size:14px;margin:0 0 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin:12px 0}
+.bankbtn{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin:12px 0;color:var(--text);cursor:pointer}
+.bankbtn:active{border-color:var(--green)}
+.bankbtn b{font-size:19px;display:block}
+.bankbtn span{color:var(--muted);font-size:14px}
+.bankbtn .go{float:right;font-size:15px;color:var(--green);font-weight:800}
+.badge{display:inline-block;font-size:12px;font-weight:800;padding:3px 9px;border-radius:6px;background:#2563eb;color:#fff;margin-bottom:10px}
+.qtext{font-size:17px;line-height:1.8;white-space:pre-wrap;margin:0 0 14px}
+.opt{display:block;width:100%;text-align:left;background:#0f141c;border:1px solid var(--line);border-radius:12px;padding:13px 14px;margin:8px 0;color:var(--text);font-size:16px;cursor:pointer}
+.opt b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;border:1px solid var(--line);margin-right:9px;font-size:14px;font-weight:800}
+.opt.sel{border-color:var(--blue);background:#172554}
+.opt.correct{border:2px solid var(--green);background:#052e16}
+.opt.correct b{background:var(--green);border-color:var(--green);color:#04140a}
+.opt.wrong{border:2px solid var(--red);background:#450a0a}
+.opt:disabled{cursor:default}
+.prog{height:8px;background:#0f141c;border-radius:99px;overflow:hidden;margin:10px 0 4px}
+.prog i{display:block;height:100%;background:var(--green);transition:width .3s}
+.ptext{color:var(--muted);font-size:13px}
+.btn{display:block;width:100%;border:0;border-radius:12px;padding:14px;font-size:16px;font-weight:800;cursor:pointer;background:var(--green);color:#04140a;margin:10px 0}
+.btn.secondary{background:var(--card2);color:var(--text);border:1px solid var(--line)}
+.btn:disabled{opacity:.45}
+.ansline{font-size:16px;font-weight:800;margin:12px 0 2px}
+.ansline.good{color:#4ade80}.ansline.bad{color:#f87171}
+.review{border-top:1px solid var(--line);padding:12px 0}
+.review .rq{font-size:15px;line-height:1.7;margin:0 0 6px}
+.review .ra{font-size:14px;color:var(--muted);line-height:1.7}
+.review .ra b{color:#4ade80}
+.review .ra .mine{color:#f87171}
+.score{font-size:52px;font-weight:900;text-align:center;line-height:1.1;margin:8px 0}
+.scoretxt{text-align:center;color:var(--muted);font-size:15px}
+.back{color:var(--muted);font-size:14px;text-decoration:none}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>模拟考试</h1>
+<p class="sub">一次 1 题，选完点“下一题”。700 题库 / 1700 题库各随机 10 题。</p>
+
+<div id="startBox">
+  <div id="loadMsg" class="card">正在加载题库…</div>
+  <button class="bankbtn hidden" id="btn700"><span class="go">开始 →</span><b>700 题库</b><span id="cnt700"></span></button>
+  <button class="bankbtn hidden" id="btn1700"><span class="go">开始 →</span><b>1700 题库</b><span id="cnt1700"></span></button>
+  <p><a class="back" href="index.html">← 回拍照搜题</a></p>
+</div>
+
+<div id="quizBox" class="hidden">
+  <div class="prog"><i id="progBar"></i></div>
+  <p class="ptext"><span id="progText"></span> · <span id="bankName"></span></p>
+  <div class="card">
+    <span class="badge" id="qType"></span>
+    <p class="qtext" id="qText"></p>
+    <div id="optBox"></div>
+    <div id="ansLine" class="ansline hidden"></div>
+    <button class="btn hidden" id="btnConfirm">确认答案</button>
+    <button class="btn" id="btnNext">下一题</button>
+  </div>
+  <button class="btn secondary" id="btnQuit">退出本次考试</button>
+</div>
+
+<div id="resultBox" class="hidden">
+  <div class="card">
+    <div class="score" id="scoreBig"></div>
+    <p class="scoretxt" id="scoreText"></p>
+    <div id="reviewList"></div>
+    <button class="btn" id="btnAgain">再来 10 题（同题库）</button>
+    <button class="btn secondary" id="btnHome">回首页</button>
+  </div>
+</div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let BANKS={};
+let cur=null; // {bank, qs, i, score, results:[{q,pick,ok}]}
+
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function correctKeys(q){
+  const ans=(q.answer||"").trim();
+  if(ans==="对"||ans==="错"){
+    for(const [k,v] of Object.entries(q.options||{})) if(v===ans) return [k];
+    return ans==="对"?["A"]:["B"];
+  }
+  return ans.toUpperCase().replace(/[^A-H]/g,"").split("").filter(k=>q.options&&q.options[k]);
+}
+function correctText(q){
+  return correctKeys(q).map(k=>k+"．"+(q.options[k]||"")).join("；");
+}
+function start(bank){
+  const pool=BANKS[bank];
+  if(!pool||pool.length<10){alert("题库还没加载好，稍等一下再点");return}
+  cur={bank,qs:shuffle(pool.slice()).slice(0,10),i:0,score:0,results:[]};
+  $("startBox").classList.add("hidden");$("resultBox").classList.add("hidden");$("quizBox").classList.remove("hidden");
+  $("bankName").textContent=bank==="700"?"700 题库":"1700 题库";
+  renderQ();
+}
+function renderQ(){
+  const q=cur.qs[cur.i];
+  $("progBar").style.width=((cur.i)/10*100)+"%";
+  $("progText").textContent="第 "+(cur.i+1)+" / 10 题";
+  $("qType").textContent=q.type||"";
+  $("qText").textContent=q.question;
+  const box=$("optBox");box.innerHTML="";
+  const keys=Object.keys(q.options||{}).sort();
+  const multi=(q.type||"").includes("多选");
+  const state={picked:new Set(),done:false};
+  keys.forEach(k=>{
+    const b=document.createElement("button");
+    b.className="opt";b.innerHTML="<b>"+k+".</b> "+esc(q.options[k]);
+    b.onclick=()=>{
+      if(state.done)return;
+      if(multi){
+        if(state.picked.has(k)){state.picked.delete(k);b.classList.remove("sel")}
+        else{state.picked.add(k);b.classList.add("sel")}
+        $("btnConfirm").classList.remove("hidden");
+      }else{
+        answerCurrent(k);
+      }
+    };
+    box.appendChild(b);
+  });
+  $("ansLine").classList.add("hidden");
+  $("btnConfirm").classList.add("hidden");
+  $("btnConfirm").onclick=()=>{
+    if(state.done||!state.picked.size)return;
+    answerCurrent([...state.picked].sort());
+  };
+  $("btnNext").textContent=cur.i===9?"看成绩":"下一题";
+  $("btnNext").onclick=()=>{
+    if(!state.done) record(null); // 未作答按错算
+    cur.i++;
+    if(cur.i>=10) showResult(); else renderQ();
+  };
+  cur._state=state;
+  function answerCurrent(pick){
+    if(state.done)return;
+    state.done=true;
+    record(pick);
+    reveal(pick);
+  }
+  function record(pick){
+    const ck=correctKeys(q);
+    const ok=pick!=null&&pick.length===ck.length&&pick.every(k=>ck.includes(k));
+    if(ok)cur.score++;
+    cur.results.push({q,pick,ok});
+  }
+  function reveal(pick){
+    const ck=correctKeys(q);
+    box.querySelectorAll(".opt").forEach(el=>{
+      el.disabled=true;
+      const k=el.querySelector("b").textContent.replace(".","");
+      if(ck.includes(k))el.classList.add("correct");
+      else if(pick&&pick.includes(k))el.classList.add("wrong");
+    });
+    const ok=pick!=null&&pick.length===ck.length&&pick.every(k=>ck.includes(k));
+    const al=$("ansLine");
+    al.classList.remove("hidden");
+    al.className="ansline "+(ok?"good":"bad");
+    al.textContent=(ok?"答对了！ ":"答错了，")+"正确答案："+correctText(q);
+    $("btnConfirm").classList.add("hidden");
+  }
+}
+function showResult(){
+  $("quizBox").classList.add("hidden");$("resultBox").classList.remove("hidden");
+  $("scoreBig").textContent=cur.score+" / 10";
+  $("scoreText").textContent=cur.score===10?"满分！":cur.score>=6?"不错，继续加油":"错的题都列在下面了，翻一翻再考一次";
+  const wrong=cur.results.filter(r=>!r.ok);
+  $("reviewList").innerHTML=wrong.length?wrong.map((r,idx)=>{
+    const ck=correctKeys(r.q);
+    const mine=r.pick?r.pick.map(k=>k+"．"+(r.q.options[k]||"")).join("；"):"未作答";
+    return `<div class="review"><p class="rq">${idx+1}．${esc(r.q.question)}</p><p class="ra">你的选择：<span class="mine">${esc(mine)}</span><br>正确答案：<b>${esc(correctText(r.q))}</b></p></div>`;
+  }).join(""):"<p class='scoretxt'>全部答对，没有错题。</p>";
+  $("btnAgain").onclick=()=>start(cur.bank);
+  $("btnHome").onclick=()=>{location.reload()};
+}
+function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+
+$("btn700").onclick=()=>start("700");
+$("btn1700").onclick=()=>start("1700");
+$("btnQuit").onclick=()=>{if(confirm("退出本次考试？已答的题不计分。"))location.reload()};
+
+Promise.all([
+  fetch("bank700.json").then(r=>r.json()),
+  fetch("bank1700.json").then(r=>r.json())
+]).then(([b700,b1700])=>{
+  BANKS={"700":b700,"1700":b1700};
+  $("loadMsg").classList.add("hidden");
+  $("cnt700").textContent="共 "+b700.length+" 题 · 随机抽 10 道";
+  $("cnt1700").textContent="共 "+b1700.length+" 题 · 随机抽 10 道";
+  $("btn700").classList.remove("hidden");$("btn1700").classList.remove("hidden");
+}).catch(e=>{
+  $("loadMsg").textContent="题库加载失败（请用 https 打开，不要直接双击文件）："+e.message;
+});
+</script>
+</body>
+</html>
