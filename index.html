@@ -98,7 +98,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v3.3</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v3.4</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -229,7 +229,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </div>
 <div class="card">
 <h2>版本与更新</h2>
-<p class="muted">当前版本 <b id="curVersion">v2.8</b>。有新版时点下面按钮检查并更新，不用删 App、不用重新添加到主屏幕。更新只清应用缓存，不会动你的题库（导入的题和内置 700 题都在）。</p>
+<p class="muted">当前版本 <b id="curVersion">…</b>。有新版时点下面按钮检查并更新，不用删 App、不用重新添加到主屏幕。更新只清应用缓存，不会动你的题库（导入的题和内置 700 题都在）。</p>
 <div class="row"><button class="btn" id="btnCheckUpdate">检查更新</button></div>
 <p class="small" id="updateResult"></p>
 </div>
@@ -917,7 +917,7 @@ const kws=raw.split(/[\s,，、]+/).map(k=>norm(k)).filter(k=>k.length>=2);
 const hits=enabledBank().map(item=>{const n=norm(item.question);const m=kws.filter(k=>n.includes(k)).length;return{item,score:kws.length?m/kws.length:0}}).filter(h=>h.score>0).sort((a,b)=>b.score-a.score).slice(0,5);
 box.innerHTML=hits.length?hits.map(h=>`<p class="small">${esc(h.item.question)} <b>答案 ${esc(h.item.answer||"—")}</b></p>`).join(""):`<p class="muted">题库里没找到含“${esc(raw)}”的题。已勾选题库共 ${enabledBank().length} 题。</p>`};
 /* ================= 设置 ================= */
-function loadSettings(){$("#setLocalFirst").checked=settings().localFirst;$("#setOnline").checked=settings().online;$("#setBaseUrl").value=settings().base;$("#setApiKey").value=settings().key;$("#setModel").value=settings().model;$("#setThreshold").value=settings().th}
+function loadSettings(){const cv=$("#curVersion");if(cv)cv.textContent="v"+curVersion().join(".");$("#setLocalFirst").checked=settings().localFirst;$("#setOnline").checked=settings().online;$("#setBaseUrl").value=settings().base;$("#setApiKey").value=settings().key;$("#setModel").value=settings().model;$("#setThreshold").value=settings().th}
 $("#btnSaveSettings").onclick=()=>{localStorage.setItem("qa-local-first",$("#setLocalFirst").checked?"1":"0");localStorage.setItem("qa-online",$("#setOnline").checked?"1":"0");localStorage.setItem("qa-base",$("#setBaseUrl").value.trim());localStorage.setItem("qa-key",$("#setApiKey").value.trim());localStorage.setItem("qa-model",$("#setModel").value.trim());localStorage.setItem("qa-th",$("#setThreshold").value);toast("设置已保存（只存本机）")};
 /* ================= 启动 ================= */
 loadBank();loadSettings();
