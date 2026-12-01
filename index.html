@@ -92,7 +92,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v2.6</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v2.7</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -188,6 +188,15 @@ footer button.active{color:#4ade80;font-weight:800}
 <p class="muted">勾选时先在本地题库找答案，找不到再联网；取消勾选时先联网找答案（联网关了或没网时仍用本地题库）。</p>
 <p class="small" id="bankCountLine">本地题库加载中…</p>
 <div id="bankCheckList" style="margin-top:10px"></div>
+</div>
+<div class="card">
+<h2>导入题库格式说明</h2>
+<p class="muted">题库页 → 导入题库文件，一次可多选。导入后存在手机本地，没网也能搜；同一文件重新导入会替换掉上次那批，重复题目自动去重。</p>
+<p><b>Excel（.xlsx / .xls）</b><br>表头要含“题目/题干、选项、答案”关键字；选项列用 选项1–5 或 选项A–E；多选答案连写，如 ABCDE；一个文件多个表都会读。首次解析需联网加载解析库一次，失败时另存为 CSV 再导。</p>
+<p><b>Word（.docx）</b><br>按题号分题（1. / 1、/ 第1题），没题号时按空行分题；选项写 A. …；末尾写“答案：A”。旧版 .doc 不支持，先在 Word / WPS 里另存为 .docx；首次解析需联网加载解析库一次。</p>
+<p><b>CSV</b><br>和 Excel 一样，表头自动识别；内容含逗号请用英文引号包起来。</p>
+<p><b>JSON</b><br>题目数组，或包一层 questions / data / bank；每题字段：question、options（A–E 对象或数组）、answer、type。</p>
+<p><b>TXT / Markdown</b><br>每题之间空一行；选项写 A. …；末尾写“答案：A”；判断题答案写 对/错。</p>
 </div>
 <div class="card">
 <h2>联网解题设置</h2>
