@@ -39,7 +39,7 @@ input,select,textarea{width:100%;background:#0f141c;border:1px solid var(--line)
 input:focus,select:focus,textarea:focus{border-color:var(--green)}
 label{display:block;font-size:13px;color:var(--muted);margin:10px 0 5px}
 /* camera */
-.cam{position:relative;background:#000;border-radius:18px;overflow:hidden;width:100%;height:clamp(280px,42vh,400px);margin:0 auto}
+.cam{position:relative;background:#000;border-radius:18px;overflow:hidden;width:100%;height:clamp(320px,48vh,460px);margin:0 auto}
 .cam video,.cam img{width:100%;height:100%;object-fit:cover;display:block}
 .frame{position:absolute;left:4%;right:4%;top:5%;bottom:5%;border:3px solid rgba(255,255,255,.95);border-radius:14px;pointer-events:none;box-shadow:0 0 0 9999px rgba(0,0,0,.35)}
 .frame::after{content:"把题目放进框里";position:absolute;left:50%;transform:translateX(-50%);top:10px;color:#fff;font-size:14px;font-weight:700;white-space:nowrap;background:rgba(0,0,0,.55);padding:5px 12px;border-radius:999px}
@@ -68,6 +68,9 @@ details{margin-top:8px}summary{cursor:pointer;color:#7cc4ff;font-size:13px}
 pre{background:#0a0e13;border:1px solid var(--line);border-radius:10px;padding:10px;overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-all}
 .hidden{display:none!important}
 .toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:#111827;border:1px solid var(--line);padding:10px 16px;border-radius:99px;z-index:99;white-space:nowrap;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+#page-search{display:flex;flex-direction:column;min-height:calc(100dvh - 155px)}
+#page-search>.card:first-child{flex:1;display:flex;flex-direction:column}
+#page-search>.card:first-child .cam{flex:1 1 auto;height:auto;min-height:300px}
 footer{position:fixed;left:0;right:0;bottom:0;background:rgba(11,15,20,.95);border-top:1px solid var(--line);padding:8px 10px calc(8px + env(safe-area-inset-bottom));display:flex;gap:6px;z-index:20}
 footer button{flex:1;border:0;background:transparent;color:var(--muted);font-size:12px;padding:6px 0}
 footer button.active{color:#4ade80;font-weight:800}
@@ -85,19 +88,16 @@ footer button.active{color:#4ade80;font-weight:800}
 <div class="frame" id="frameHint"></div>
 </div>
 <div class="modebar"><button class="active" data-mode="single">单题</button><button data-mode="multi">多题</button><button data-mode="cross">跨页题</button></div>
-<div id="camError" class="hidden" style="margin-top:10px;padding:12px;border:1px solid #78350f;background:#451a03;border-radius:12px;font-size:14px">相机没有自动打开，请点下面“开启相机”并允许权限（iPhone 首次会弹权限框）。</div>
+<div id="camError" class="hidden" style="margin-top:10px;padding:12px;border:1px solid #78350f;background:#451a03;border-radius:12px;font-size:14px">相机没有自动打开，请点这里重试，并允许相机权限（iPhone 首次会弹权限框）。</div>
 <div class="camctl">
 <button class="round" id="btnGallery" title="从相册选图">🖼️</button>
 <button class="shutter" id="btnShutter" title="拍照">📷</button>
 <button class="round" id="btnTorch" title="手电筒">🔦</button>
 </div>
 <div class="row">
-<button class="btn" id="btnStartCam">开启相机</button>
 <button class="btn secondary hidden" id="btnRetake">↺ 重新拍照</button>
-<button class="btn secondary" id="btnStopCam">关闭相机</button>
 </div>
 <input type="file" id="filePhoto" accept="image/*" class="hidden">
-<p class="muted" style="margin:10px 0 0">提示：把题目放进白框里，纸面和手机平行，光线均匀。iPhone 请用 Safari 打开，添加到主屏幕后就是独立 App。</p>
 </div>
 
 <div class="card">
@@ -240,9 +240,10 @@ function curMode(){return document.querySelector(".modebar button.active").datas
 /* ================= 相机 ================= */
 let stream=null, torchOn=false, lastBlob=null;
 let camTried=false;
-async function startCam(opts){const silent=opts&&opts.silent;try{if(stream)return true;stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment",width:{ideal:1920},height:{ideal:1440}},audio:false});const v=$("#video");v.srcObject=stream;v.classList.remove("hidden");$("#previewImg").classList.add("hidden");$("#btnRetake").classList.add("hidden");$("#camError").classList.add("hidden");$("#frameHint").style.display="block";await v.play();return true}catch(e){stream=null;$("#camError").classList.remove("hidden");const b=$("#btnStartCam");b.textContent="点我开启相机";if(!silent){toast("相机打不开：请用 HTTPS 打开并允许相机权限");alert("相机无法开启："+e.message+"\n\n可以改用下方相册选图，或直接粘贴题目文字搜题。")}return false}}
+async function startCam(opts){const silent=opts&&opts.silent;try{if(stream)return true;stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment",width:{ideal:1920},height:{ideal:1440}},audio:false});const v=$("#video");v.srcObject=stream;v.classList.remove("hidden");$("#previewImg").classList.add("hidden");$("#btnRetake").classList.add("hidden");$("#camError").classList.add("hidden");$("#frameHint").style.display="block";await v.play();return true}catch(e){stream=null;$("#camError").classList.remove("hidden");if(!silent){toast("相机打不开：请用 HTTPS 打开并允许相机权限");alert("相机无法开启："+e.message+"\n\n可以改用下方相册选图，或直接粘贴题目文字搜题。")}return false}}
 function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$("#video").classList.add("hidden")}
-$("#btnStartCam").onclick=()=>startCam();$("#btnStopCam").onclick=stopCam;$("#btnRetake").onclick=async()=>{const v=$("#video");$("#previewImg").classList.add("hidden");$("#btnRetake").classList.add("hidden");v.classList.remove("hidden");if(!stream)await startCam();else await v.play()};
+async function retake(){const v=$("#video");$("#previewImg").classList.add("hidden");$("#btnRetake").classList.add("hidden");v.classList.remove("hidden");if(!stream)await startCam();else await v.play()}
+$("#btnRetake").onclick=retake;$("#previewImg").onclick=retake;$("#camError").onclick=()=>startCam();$("#camBox").onclick=e=>{if(!stream)startCam()};
 $("#btnGallery").onclick=()=>$("#filePhoto").click();
 $("#btnTorch").onclick=async()=>{if(!stream)return toast("请先开启相机");const tr=stream.getVideoTracks()[0];try{const cap=tr.getCapabilities();if(!cap.torch)return toast("这台手机不支持手电筒");torchOn=!torchOn;await tr.applyConstraints({advanced:[{torch:torchOn}]});toast(torchOn?"手电筒已开":"手电筒已关")}catch(e){toast("手电筒不可用")}};
 let busy=false;
