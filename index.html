@@ -92,7 +92,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v2.2</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v2.3</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -335,7 +335,22 @@ $("#filePhoto").onchange=e=>{const f=e.target.files[0];if(!f)return;lastBlob=f;s
 /* ================= OCR（Tesseract.js，本地跑） ================= */
 let workerP=null;
 function getWorker(){if(!workerP){workerP=(async()=>{const w=await Tesseract.createWorker("chi_sim+eng",1,{logger:m=>{if(m.status==="recognizing text"){const p=Math.round(m.progress*100);$("#ocrProg").style.width=p+"%";$("#ocrStatus").textContent="识别中 "+p+"%…"}else if(m.status) $("#ocrStatus").textContent="加载识别模型："+m.status+" "+(m.progress?Math.round(m.progress*100)+"%":"")}});await w.setParameters({tessedit_pageseg_mode:"6"});return w})()}return workerP}
+function fitSize(w,h,max){if(Math.max(w,h)<=max)return[w,h];const k=max/Math.max(w,h);return[Math.round(w*k),Math.round(h*k)]}
+async function downscaleBlob(blob,maxDim){
+try{
+const url=URL.createObjectURL(blob);
+const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=url});
+const [w,h]=fitSize(img.naturalWidth,img.naturalHeight,maxDim);
+if(w===img.naturalWidth&&h===img.naturalHeight){URL.revokeObjectURL(url);return blob}
+const c=document.createElement("canvas");c.width=w;c.height=h;
+c.getContext("2d").drawImage(img,0,0,w,h);
+URL.revokeObjectURL(url);
+return await new Promise(res=>c.toBlob(res,"image/jpeg",0.92));
+}catch(e){return blob}
+}
 async function runOCR(blob){
+blob=await downscaleBlob(blob,1600);
+const rb=$("#resultBox");rb.innerHTML='<div class="card"><h2>正在识别题目…</h2><p class="muted">已选好图，正在本地识别文字，识别完会自动搜题，不用再点。</p><div class="progress"><i style="width:30%"></i></div></div>';rb.scrollIntoView({behavior:"smooth"});
 $("#ocrProgWrap").classList.remove("hidden");$("#ocrProg").style.width="2%";
 $("#ocrStatus").textContent="正在识别…首次需联网下载中文模型，之后离线可用。";
 try{
