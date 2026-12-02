@@ -103,7 +103,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v4.2</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v4.3</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -566,25 +566,26 @@ const stem=extractStem(qs[0]);if(!stem||stem.length<4)return;
 const box=findQuestionBox(stem,lastOcr);
 if(box){lastZoomBox=box;applyPhotoZoom(box)}
 }
-// v4.2: 自动定位题目——识别完先找到题目那几行（题型标签/题号开头，
-// 到“下一题”那行之前为止），把照片裁成只剩题目，搜题也只用这几行。
-// 找不到就返回 null，整张照片照常搜，不会弄坏。
+// v4.2: 自动定位题目——从单选/多选/判断的标题开始，到最后一个选项
+// （D/E/F，或判断题的对/错）为止。把照片裁成只剩题目，搜题也只用这几行。
+// 找不到标题或选项就返回 null，整张照片照常搜，不会弄坏。
 function locateQuestionRegion(ocr){
 if(!ocr||!Array.isArray(ocr.lines)||!ocr.lines.length||!ocr.ocrW||!ocr.origW)return null;
 const lines=ocr.lines.map((l,i)=>({i,text:(l&&l.text||"").trim(),bbox:l&&l.bbox})).filter(l=>l.text&&l.bbox);
 if(lines.length<2)return null;
-const isType=l=>/(单项选择|多项选择|单选|多选|判断)题/.test(l.text)||/^(单选|多选|判断)$/.test(norm(l.text));
-const isNum=l=>/第\s*\d+\s*\/\s*\d+\s*题/.test(l.text)||/^\s*\d+\s*[.、]/.test(l.text);
-const isBook=l=>l.text.includes("《")&&l.text.includes("办法");
+// 定位其实很简单：从单选/多选/判断的标题开始，到最后一个选项为止。
+// 末选项是 D/E/F（判断题是“对/错”）。找不到标题或选项就返回 null，
+// 整张照片照常搜。选项字母被 OCR 认坏时，用“下一题”那行当兜底。
+const isTitle=l=>/(单项选择|多项选择|单选|多选|判断)题/.test(l.text)||/^(单选|多选|判断)$/.test(norm(l.text));
+const isOpt=l=>/^[A-F][.、）:：\s]/.test(l.text.trim())||/^(对|错)$/.test(norm(l.text));
 const isChrome=l=>{const t=norm(l.text);return t.includes("下一题")||t.includes("退出本次考试")||t.includes("再来")||t.includes("回首页");};
-// 先找题型标签（最能说明“这是一道题”），没有再找题号，最后找书名。
 let start=-1;
-for(let k=0;k<lines.length;k++){if(isType(lines[k])){start=k;break}}
-if(start<0){for(let k=0;k<lines.length;k++){if(isNum(lines[k])){start=k;break}}}
-if(start<0){for(let k=0;k<lines.length;k++){if(isBook(lines[k])){start=k;break}}}
+for(let k=0;k<lines.length;k++){if(isTitle(lines[k])){start=k;break}}
 if(start<0)return null;
-let end=lines.length-1;
-for(let k=start;k<lines.length;k++){if(isChrome(lines[k])){end=k-1;break}}
+let end=-1;
+for(let k=lines.length-1;k>start;k--){if(isOpt(lines[k])){end=k;break}}
+if(end<0){for(let k=start;k<lines.length;k++){if(isChrome(lines[k])){end=k-1;break}}}
+if(end<0)end=lines.length-1;
 if(end<start)return null;
 const region=lines.slice(start,end+1);
 const regionText=region.map(l=>l.text).join("\n");
