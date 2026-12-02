@@ -103,7 +103,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v4.6</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v4.7</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -307,16 +307,21 @@ let s=cleanOCRText(t);
 // "一次 1 题…"说明），题干从题目本身开始算。
 const lines=s.split("\n");
 let i=0;
-while(i<lines.length&&/模拟考试|第\s*\d+\s*\/\s*\d+\s*题|^\s*(单选|多选|判断)题\s*$|一次\s*\d+\s*题|各随机\s*\d+\s*题/.test(lines[i]))i++;
+// 开头的题型标签也可能被 OCR 认坏（“单选题”→“单 选 是”）：去掉空格/标点后
+// 只要是 2-6 字的短行、开头是单/多/判，就是题型标签，照样去掉。
+const isTitleLine=x=>{const t=norm(x);return t.length>=2&&t.length<=6&&/^[单多判]/.test(t)};
+while(i<lines.length&&(/模拟考试|第\s*\d+\s*\/\s*\d+\s*题|^\s*(单选|多选|判断)题\s*$|一次\s*\d+\s*题|各随机\s*\d+\s*题/.test(lines[i])||isTitleLine(lines[i])))i++;
 if(i>0)s=lines.slice(i).join("\n");
 // v3.9: 再去掉末尾的页面按钮文字（"下一题""退出本次考试"）——选项字母
 // 认丢时题干切不到选项，末尾拖着这几个字，字数就对不上了。
 const tlines=s.split("\n");
 while(tlines.length&&/^\s*(下一题|上一题|退出本次考试|再来\s*\d+\s*题|回首页)\s*$/.test(tlines[tlines.length-1]))tlines.pop();
 if(tlines.length)s=tlines.join("\n");
-const m=s.search(/\n\s*[A-D][.、．\s]/);
+// 选项开头也可能被认坏（“A.”→“AL”，点被认成了字母 L）：选项字母后
+// 跟一个大写字母再跟空格，也算选项开头；字母范围放宽到 A-F（有 E/F 选项的题）。
+const m=s.search(/\n\s*[A-F](?:[.、．\s]|[A-Z][\s])/);
 if(m>0)s=s.slice(0,m);
-else{const m2=s.search(/(^|\n)\s*[A-D][\u4e00-\u9fa5]/);if(m2>0)s=s.slice(0,m2);else{const bm=s.search(/（\s*）\s*[。．\n]|\(\s*\)\s*[。．\n]/);if(bm>0)s=s.slice(0,bm+2)}}
+else{const m2=s.search(/(^|\n)\s*[A-F][\u4e00-\u9fa5]/);if(m2>0)s=s.slice(0,m2);else{const bm=s.search(/（\s*）\s*[。．\n]|\(\s*\)\s*[。．\n]/);if(bm>0)s=s.slice(0,bm+2)}}
 const qm=s.search(/[?？]/);
 if(qm>10)s=s.slice(0,qm+1);
 return s.replace(/\n/g," ").trim();
@@ -432,8 +437,22 @@ if(fresh.length){await dbPutMany(fresh);BANK=BANK.concat(fresh)}
 localStorage.setItem("qa-builtin-bank","done");return true;
 }catch(e){return false}
 }
-async function loadBank(){BANK=await dbAll();if(!BANK.length){BANK=DEMO.map((d,i)=>({id:"demo_"+i,question:d.q,options:d.o,answer:d.a,type:d.t,source:"内置演示"}));await dbPutMany(BANK)}await seedBuiltin();updateBankUI()}
-function updateBankUI(){renderBankChecks();const bc=$("#bankCountLine");if(bc)bc.textContent="本地题库共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，内置题库 "+BANK.filter(q=>q.source==="内置题库").length+" 题，导入 "+BANK.filter(q=>q.source!=="内置演示"&&q.source!=="内置题库").length+" 题）；已勾选 "+enabledBank().length+" 题";$("#bankCount").textContent=BANK.length+" 题";$("#bankMeta").textContent="共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，内置题库 "+BANK.filter(q=>q.source==="内置题库").length+" 题，导入 "+BANK.filter(q=>q.source!=="内置演示"&&q.source!=="内置题库").length+" 题）";$("#bankTime").textContent=localStorage.getItem("qa-last-import")||"—";const il=$("#importLast");if(il)il.textContent=localStorage.getItem("qa-last-import-result")||"—";const w=$("#xlsxWarn");if(w)w.classList.toggle("hidden",typeof XLSX!=="undefined")}
+// v4.7: 1700 题库也内置，不用再手动导入。之前只内置了 700 题，1700 题
+// 全靠用户自己导入，结果他手机上只导进了十几题（1750 道题只导了 13），
+// 1700 题库的题（比如押品、分立这两道）根本搜不到。单独一个标记
+// qa-builtin-bank1700，老用户（700 的标记已是 done）下次打开也会补种。
+async function seedBuiltin1700(){
+if(localStorage.getItem("qa-builtin-bank1700")==="off"||localStorage.getItem("qa-builtin-bank1700")==="done")return false;
+try{const r=await fetch("bank1700.json");if(!r.ok)return false;
+const arr=await r.json();
+const list=arr.map(q=>({...q,id:qid(q),source:"内置题库1700"})).filter(q=>q.question&&q.question.length>3);
+const seen=new Set(BANK.map(q=>q.id));const fresh=list.filter(q=>!seen.has(q.id));
+if(fresh.length){await dbPutMany(fresh);BANK=BANK.concat(fresh)}
+localStorage.setItem("qa-builtin-bank1700","done");return true;
+}catch(e){return false}
+}
+async function loadBank(){BANK=await dbAll();if(!BANK.length){BANK=DEMO.map((d,i)=>({id:"demo_"+i,question:d.q,options:d.o,answer:d.a,type:d.t,source:"内置演示"}));await dbPutMany(BANK)}await seedBuiltin();await seedBuiltin1700();updateBankUI()}
+function updateBankUI(){renderBankChecks();const bc=$("#bankCountLine");const n1700=BANK.filter(q=>q.source==="内置题库1700").length;const nImp=BANK.filter(q=>q.source!=="内置演示"&&q.source!=="内置题库"&&q.source!=="内置题库1700").length;if(bc)bc.textContent="本地题库共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，内置题库 "+BANK.filter(q=>q.source==="内置题库").length+" 题，内置题库1700 "+n1700+" 题，导入 "+nImp+" 题）；已勾选 "+enabledBank().length+" 题";$("#bankCount").textContent=BANK.length+" 题";$("#bankMeta").textContent="共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，内置题库 "+BANK.filter(q=>q.source==="内置题库").length+" 题，内置题库1700 "+n1700+" 题，导入 "+nImp+" 题）";$("#bankTime").textContent=localStorage.getItem("qa-last-import")||"—";const il=$("#importLast");if(il)il.textContent=localStorage.getItem("qa-last-import-result")||"—";const w=$("#xlsxWarn");if(w)w.classList.toggle("hidden",typeof XLSX!=="undefined")}
 /* ================= 导航 / 联网状态 ================= */
 $$("footer button").forEach(b=>b.onclick=()=>{$$("footer button").forEach(x=>x.classList.remove("active"));b.classList.add("active");["search","bank","history","settings"].forEach(p=>$("#page-"+p).classList.toggle("hidden",p!==b.dataset.page));if(b.dataset.page==="history")renderHistory()});
 function netState(){const on=navigator.onLine;const p=$("#netPill");p.textContent=on?"● 在线":"● 离线";p.className="pill "+(on?"on":"off")}
@@ -1083,8 +1102,8 @@ const csv="题目,选项A,选项B,选项C,选项D,答案,类型\n\"使用灭火�
 const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv"}));a.download="示例题库.csv";a.click();
 };
 $("#btnExportBank").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(BANK,null,2)],{type:"application/json"}));a.download="题库导出.json";a.click()};
-$("#btnClearBank").onclick=async()=>{if(!confirm("确定清空导入的题库吗？内置演示题会保留。"))return;const demo=BANK.filter(q=>q.source==="内置演示");await dbClear();await dbPutMany(demo);BANK=demo;localStorage.setItem("qa-builtin-bank","off");updateBankUI();toast("已清空导入题库")};
-$("#btnRestoreBank").onclick=async()=>{localStorage.removeItem("qa-builtin-bank");const ok=await seedBuiltin();updateBankUI();toast(ok?"已恢复内置 700 题":"恢复失败，请联网后重试")};
+$("#btnClearBank").onclick=async()=>{if(!confirm("确定清空导入的题库吗？内置演示题会保留。"))return;const demo=BANK.filter(q=>q.source==="内置演示");await dbClear();await dbPutMany(demo);BANK=demo;localStorage.setItem("qa-builtin-bank","off");localStorage.setItem("qa-builtin-bank1700","off");updateBankUI();toast("已清空导入题库")};
+$("#btnRestoreBank").onclick=async()=>{localStorage.removeItem("qa-builtin-bank");localStorage.removeItem("qa-builtin-bank1700");const ok1=await seedBuiltin();const ok2=await seedBuiltin1700();updateBankUI();toast(ok1||ok2?"已恢复内置题库":"恢复失败，请联网后重试")};
 $("#btnViewBank").onclick=()=>{$("#bankPreview").innerHTML="<h3>前 20 题</h3>"+BANK.slice(0,20).map((q,i)=>`<p class="small">${i+1}. ${esc(q.question)} <b>答案 ${esc(q.answer||"—")}</b></p>`).join("")};
 $("#btnBankSearch").onclick=()=>{const raw=$("#bankSearchInput").value.trim();const box=$("#bankSearchRes");if(!raw){box.innerHTML="<p class='muted'>先输入几个关键字。</p>";return}
 const kws=raw.split(/[\s,，、]+/).map(k=>norm(k)).filter(k=>k.length>=2);
