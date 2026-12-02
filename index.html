@@ -103,7 +103,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v4.7</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v4.8</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -451,8 +451,29 @@ if(fresh.length){await dbPutMany(fresh);BANK=BANK.concat(fresh)}
 localStorage.setItem("qa-builtin-bank1700","done");return true;
 }catch(e){return false}
 }
-async function loadBank(){BANK=await dbAll();if(!BANK.length){BANK=DEMO.map((d,i)=>({id:"demo_"+i,question:d.q,options:d.o,answer:d.a,type:d.t,source:"内置演示"}));await dbPutMany(BANK)}await seedBuiltin();await seedBuiltin1700();updateBankUI()}
-function updateBankUI(){renderBankChecks();const bc=$("#bankCountLine");const n1700=BANK.filter(q=>q.source==="内置题库1700").length;const nImp=BANK.filter(q=>q.source!=="内置演示"&&q.source!=="内置题库"&&q.source!=="内置题库1700").length;if(bc)bc.textContent="本地题库共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，内置题库 "+BANK.filter(q=>q.source==="内置题库").length+" 题，内置题库1700 "+n1700+" 题，导入 "+nImp+" 题）；已勾选 "+enabledBank().length+" 题";$("#bankCount").textContent=BANK.length+" 题";$("#bankMeta").textContent="共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，内置题库 "+BANK.filter(q=>q.source==="内置题库").length+" 题，内置题库1700 "+n1700+" 题，导入 "+nImp+" 题）";$("#bankTime").textContent=localStorage.getItem("qa-last-import")||"—";const il=$("#importLast");if(il)il.textContent=localStorage.getItem("qa-last-import-result")||"—";const w=$("#xlsxWarn");if(w)w.classList.toggle("hidden",typeof XLSX!=="undefined")}
+// v4.8: 内置题库的“覆盖数”——同一道题如果在多个题库里都有，只存一份，
+// 算在先装的那个题库名下，所以“内置题库1700”只显示 1014 题时，用户会
+// 以为少了 662 道。其实那 662 道都在（记在 2026 题库名下），这里直接
+// 算出来告诉他：1676 道全在，1014 道记在 1700 名下，662 道已在其他题库中。
+// 只在后台算一次，不阻塞打开；离线算不出来就不显示。
+let bankCoverage=null;
+async function computeCoverage(){
+try{
+// 题库没变就不用再算：按题库总数 + 各来源题数做指纹，导入/清空后指纹变了才重算。
+const fp=BANK.length+":"+BANK.filter(q=>q.source==="内置题库").length+":"+BANK.filter(q=>q.source==="内置题库1700").length;
+try{const c=JSON.parse(localStorage.getItem("qa-bank-coverage")||"null");if(c&&c.fp===fp){bankCoverage=c.cov;updateBankUI();return}}catch(e){}
+const [r700,r1700]=await Promise.all([fetch("bank700.json"),fetch("bank1700.json")]);
+if(!r700.ok||!r1700.ok)return;
+const [a700,a1700]=await Promise.all([r700.json(),r1700.json()]);
+const ids=new Set(BANK.map(q=>q.id));
+const cov=a=>({total:a.length,covered:a.filter(q=>ids.has(qid(q))).length});
+bankCoverage={b700:cov(a700),b1700:cov(a1700)};
+try{localStorage.setItem("qa-bank-coverage",JSON.stringify({fp,cov:bankCoverage}))}catch(e){}
+updateBankUI();
+}catch(e){/* 离线或失败时不显示覆盖数 */}
+}
+async function loadBank(){BANK=await dbAll();if(!BANK.length){BANK=DEMO.map((d,i)=>({id:"demo_"+i,question:d.q,options:d.o,answer:d.a,type:d.t,source:"内置演示"}));await dbPutMany(BANK)}await seedBuiltin();await seedBuiltin1700();updateBankUI();await computeCoverage()}
+function updateBankUI(){renderBankChecks();const bc=$("#bankCountLine");const n1700=BANK.filter(q=>q.source==="内置题库1700").length;const nImp=BANK.filter(q=>q.source!=="内置演示"&&q.source!=="内置题库"&&q.source!=="内置题库1700").length;if(bc){let t="本地题库共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，内置题库 "+BANK.filter(q=>q.source==="内置题库").length+" 题，内置题库1700 "+n1700+" 题，导入 "+nImp+" 题）；已勾选 "+enabledBank().length+" 题";if(bankCoverage){const c7=bankCoverage.b700,c17=bankCoverage.b1700;const n700=BANK.filter(q=>q.source==="内置题库").length;const d7=c7.total-n700,d17=c17.total-n1700;if(c7.covered===c7.total&&c17.covered===c17.total)t+="。内置题库 700 道全在（"+d7+" 道已在其他题库中），内置题库1700 "+c17.total+" 道全在（"+d17+" 道已在其他题库中）；同一道题只存一份，算在先装的那个题库名下，没有题丢失。"}bc.textContent=t}$("#bankCount").textContent=BANK.length+" 题";$("#bankMeta").textContent="共 "+BANK.length+" 题（内置演示 "+BANK.filter(q=>q.source==="内置演示").length+" 题，内置题库 "+BANK.filter(q=>q.source==="内置题库").length+" 题，内置题库1700 "+n1700+" 题，导入 "+nImp+" 题）";$("#bankTime").textContent=localStorage.getItem("qa-last-import")||"—";const il=$("#importLast");if(il)il.textContent=localStorage.getItem("qa-last-import-result")||"—";const w=$("#xlsxWarn");if(w)w.classList.toggle("hidden",typeof XLSX!=="undefined")}
 /* ================= 导航 / 联网状态 ================= */
 $$("footer button").forEach(b=>b.onclick=()=>{$$("footer button").forEach(x=>x.classList.remove("active"));b.classList.add("active");["search","bank","history","settings"].forEach(p=>$("#page-"+p).classList.toggle("hidden",p!==b.dataset.page));if(b.dataset.page==="history")renderHistory()});
 function netState(){const on=navigator.onLine;const p=$("#netPill");p.textContent=on?"● 在线":"● 离线";p.className="pill "+(on?"on":"off")}
