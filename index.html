@@ -103,7 +103,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v4.5</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v4.6</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -579,7 +579,9 @@ if(lines.length<2)return null;
 // 注意：屏幕照片的 OCR 常在汉字之间插空格（“单 选 题”），所以标题
 // 必须用去掉空格/标点的 norm 文本比；选项字母也常被认成小写（c.）或
 // 把点认成横（D-），所以选项要大小写都认、分隔符里加横线。
-const isTitle=l=>/(单项选择|多项选择|单选|多选|判断)题/.test(norm(l.text))||/^(单选|多选|判断)$/.test(norm(l.text));
+// 更糟的是标题字本身也可能被认错（“单选题”→“单 先是”），这时只有
+// 第一个字“单/多/判”是对的：短行（2-6 字）以这三个字开头，就当标题。
+const isTitle=l=>{const t=norm(l.text);return /(单项选择|多项选择|单选|多选|判断)题/.test(t)||/^(单选|多选|判断)$/.test(t)||(t.length>=2&&t.length<=6&&/^[单多判]/.test(t));};
 const isOpt=l=>/^[A-Fa-f][.、）:：\-\s]/.test(l.text.trim())||/^(对|错)$/.test(norm(l.text));
 const isChrome=l=>{const t=norm(l.text);return t.includes("下一题")||t.includes("退出本次考试")||t.includes("再来")||t.includes("回首页");};
 let start=-1;
