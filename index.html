@@ -103,7 +103,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v4.3</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v4.4</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -1103,7 +1103,9 @@ if(!navigator.onLine){out.textContent="现在没网，更新要联网，请联�
 const res=await fetch("index.html?upd="+Date.now(),{cache:"no-store"});
 if(!res.ok)throw new Error("HTTP "+res.status);
 const txt=await res.text();
-const m=txt.match(/v(\d+)\.(\d+)/);if(!m){out.textContent="没读到新版本号，请稍后再试。";return}
+// 注意：不能用 /v(\d+)\.(\d+)/ 取文件里第一个版本号——文件前面
+// 的注释里还留着 v4.0。必须读标题栏那行（离线题库优先 · 联网 AI 兜底 · vX.Y）才是真版本。
+const m=txt.match(/离线题库优先 · 联网 AI 兜底 · v(\d+)\.(\d+)/);if(!m){out.textContent="没读到新版本号，请稍后再试。";return}
 const latest=[+m[1],+m[2]];
 if(cmpVer(latest,cur)<=0){out.textContent="已经是最新版 v"+latest.join(".")+"。";return}
 out.textContent="发现新版 v"+latest.join(".")+"，正在更新…";
