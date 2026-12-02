@@ -103,7 +103,7 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v4.0</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v4.1</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
@@ -321,33 +321,54 @@ const qm=s.search(/[?？]/);
 if(qm>10)s=s.slice(0,qm+1);
 return s.replace(/\n/g," ").trim();
 }
-function chunkScore(a,b){
-if(!b||b.length<8)return 0;
-let total=0,hit=0;
-for(let i=0;i+8<=b.length;i+=6){total++;if(a.includes(b.slice(i,i+8)))hit++}
-return total?hit/total:0;
+// v4.1: 编辑距离——OCR 错字/漏字就是“编辑操作”，直接数操作数比数
+// 字数准得多：对的题丢几个字只有 10% 左右的编辑距离，错的题有 27%。
+function lev(a,b){
+const m=a.length,n=b.length;
+if(!m)return n;if(!n)return m;
+let prev=new Array(n+1),cur=new Array(n+1);
+for(let j=0;j<=n;j++)prev[j]=j;
+for(let i=1;i<=m;i++){cur[0]=i;const ca=a[i-1];
+for(let j=1;j<=n;j++){const cost=ca===b[j-1]?0:1;cur[j]=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+cost);}
+const t=prev;prev=cur;cur=t;}
+return prev[n];
 }
-function matchScore(q,bankQ,bankItem,ocrOpts){
+function editSim(a,b){const m=Math.max(a.length,b.length);if(!m)return 0;return Math.round((1-lev(a,b)/m)*100)/100}
+// v4.1: 稀有词（IDF）——按本题库实时算。书名号、模板句在每道题里都有，
+// IDF 接近 0，基本不算分；真正区分题目的尾巴（迟到、警告处分）IDF 高，
+// 占大头。只认字，不分词，OCR 错字打不碎它。
+function buildIdf(pool){
+const N=(pool&&pool.length)||1;const df=new Map();
+for(const it of pool){const s=new Set(norm(it.question));for(const c of s)df.set(c,(df.get(c)||0)+1);}
+const map=new Map();
+for(const [c,n] of df)map.set(c,Math.round((Math.log((N+1)/(n+0.5))+1)*100)/100);
+return map;
+}
+function rareHit(core,b,idfMap){
+if(!core||!b)return 0;
+const bSet=new Set(b);let num=0,den=0;
+for(const c of new Set(core)){const w=idfMap?(idfMap.get(c)||0.2):1;den+=w;if(bSet.has(c))num+=w;}
+return den?Math.round(num/den*100)/100:0;
+}
+// v4.1: 两阶段重排分——编辑距离 + 二元组 Dice + 稀有词命中率加权。
+// 字数门（v3.9）已删：它把丢字的真题也拦了。改成编辑距离门：
+// 编辑距离超过 25% 才不算同一道题（真题丢 12 个字是 19.7%，错题是 27%）。
+function matchScore(q,bankQ,bankItem,ocrOpts,idfMap){
 const a=norm(q),b=norm(bankQ);
 if(!a||!b)return 0;
 const stem=extractStem(q);
 const core=norm(stem);
-let best=0;
-if(a.includes(b)&&b.length>=6)best=0.97;
-if(b.includes(a)&&a.length>=6)best=Math.max(best,0.98);
-best=Math.max(best,similarity(q,bankQ));
-if(core.length>=6)best=Math.max(best,similarity(stem,bankQ));
-const ch=chunkScore(a,b);
-if(ch>=0.5)best=Math.max(best,Math.round((0.55+0.45*ch)*100)/100);
-const words=[...new Set(b.match(/[\u4e00-\u9fa5]{4,}/g)||[])];
-if(words.length){const kw=words.filter(w=>a.includes(w)).length/words.length;if(kw>=0.5)best=Math.max(best,Math.round((0.5+0.4*kw)*100)/100)}
+const es=editSim(core,b);
+const dc=dice(bigrams(core),bigrams(b));
+const rh=rareHit(core,b,idfMap);
+let best=Math.round((0.5*es+0.3*dc+0.2*rh)*100)/100;
 // v3.6: 选项对不上就是另一道题——拍到的选项必须和候选的选项对得上。
 if(bankItem&&bankItem.options){
 const oo=ocrOpts||parseOptionsFromText(q);
 const om=optionMatch(oo,bankItem.options);
 if(om!==null&&Object.keys(oo).length>=2)best=Math.min(best,Math.round((0.4+0.6*om)*100)/100);
 }
-// v3.7: 选项文本铁证——选项字母被 OCR 认丢时（A. 变成 "他"），选项文本
+// v3.7: 选项文本铁证——选项字母被 OCR 认丢时（A. 变成 “他”），选项文本
 // 本身还在照片里；候选的选项文本都出现在照片里，就把分抬到可信线以上。
 // 只抬分、不压分，所以照片里没拍到选项时什么都不发生。
 if(best>=0.5&&bankItem&&bankItem.options){
@@ -357,14 +378,8 @@ const hit=entries.filter(([,v])=>bestWindowDice(v,a)>=0.6).length;
 if(hit/entries.length>=0.75)best=Math.max(best,0.95);
 }
 }
-// v3.9: 字数门（最后把关）——拍到的题干和候选题目的字数要对得上，
-// 差超过一成就不算同一道题：不能多字也不能少字。OCR 错字不改字数，
-// 只有丢字/多字才拉开差距，所以这个门槛只拦真正对不上的题。
-if(core.length>=6){
-const lenCov=Math.min(core.length,b.length)/Math.max(core.length,b.length);
-if(lenCov<0.9)best=Math.min(best,0.5);
-else best=Math.min(best,Math.round((0.1+0.9*lenCov)*100)/100);
-}
+// v4.1: 编辑距离门（最后把关）——编辑距离超过 25% 就不算同一道题。
+if(es<0.75)best=Math.min(best,0.5);
 return best;
 }
 function bestWindowDice(opt,ocr){
@@ -622,13 +637,16 @@ let pool=enabledBank();
 const t=detectType(q);
 if(t){const sub=pool.filter(it=>normType(it.type)===t);if(sub.length)pool=sub;}
 const ocrOpts=parseOptionsFromText(q);
-const fast=[];
-for(const item of pool){const b=norm(item.question);if(a.includes(b)&&b.length>=6)fast.push(item);else if(b.includes(a)&&a.length>=6)fast.push(item)}
-// v3.6: 只被"包含"不算匹配——短题也可能只共享一个书名号。把快速命中的
-// 候选也过一遍完整打分再排队，排第一的才是答案。
-if(fast.length)return fast.map(item=>({item,score:matchScore(q,item.question,item,ocrOpts)})).sort((x,y)=>y.score-x.score).slice(0,3);
-const scored=pool.map(item=>({item,score:matchScore(q,item.question,item,ocrOpts)})).sort((x,y)=>y.score-x.score);
-return scored.slice(0,3);
+const stem=extractStem(q);
+const core=norm(stem);
+// v4.1: 两阶段。第一阶段召回：便宜的二元组 Dice 取前 100（题库小，
+// 漏召回的概率极低）；第二阶段只对这 100 个算编辑距离 + 稀有词重排。
+const idf=buildIdf(pool);
+const cb=bigrams(core);
+const recalled=pool.map(item=>{const b=norm(item.question);return {item,rec:dice(cb,bigrams(b))};});
+recalled.sort((x,y)=>y.rec-x.rec);
+const ranked=recalled.slice(0,100).map(({item})=>({item,score:matchScore(q,item.question,item,ocrOpts,idf)})).sort((x,y)=>y.score-x.score);
+return ranked.slice(0,3);
 }
 function optHtml(item,showAnswer){
 const ans=(item.answer||"").toUpperCase().replace(/[^A-D对错]/g,"");
