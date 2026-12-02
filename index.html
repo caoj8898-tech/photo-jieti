@@ -84,8 +84,14 @@ pre{background:#0a0e13;border:1px solid var(--line);border-radius:10px;padding:1
 #camSlot{flex:1;display:flex;min-height:0;position:relative}
 #camOverlay .cam{flex:1;height:auto;min-height:0;border-radius:0}
 .camFloatBtn{position:absolute;top:calc(14px + env(safe-area-inset-top));right:14px;z-index:8;background:rgba(0,0,0,.5);color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:99px;padding:9px 14px;font-size:14px;font-weight:700}
-.camHint{position:absolute;left:0;right:0;top:33%;text-align:center;color:#fff;font-size:19px;font-weight:700;line-height:2;text-shadow:0 1px 8px rgba(0,0,0,.75);pointer-events:none;z-index:7}
-.camTorch{position:absolute;left:0;right:0;top:55%;text-align:center;z-index:7;color:#fff;background:transparent;border:0;font-size:15px;line-height:1.9;text-shadow:0 1px 6px rgba(0,0,0,.75)}
+/* v4.9: 拍照框——只拍框里的部分，画面不再是整屏。框比整屏小一圈，题目在框里自然变大；框外压暗，框里就是要拍的。拍多题时不显示框（多题要拍整张）。 */
+#capFrame{position:absolute;left:5%;right:5%;top:16%;height:50%;border:2px solid rgba(255,255,255,.95);border-radius:14px;pointer-events:none;z-index:5;box-shadow:0 0 0 9999px rgba(0,0,0,.38)}
+#capFrame span{position:absolute;left:50%;top:-32px;transform:translateX(-50%);color:#fff;font-size:14px;font-weight:700;text-shadow:0 1px 6px rgba(0,0,0,.85);white-space:nowrap}
+#capFrame::before,#capFrame::after{content:"";position:absolute;width:26px;height:26px;border:3px solid #22c55e}
+#capFrame::before{left:-2px;top:-2px;border-right:0;border-bottom:0;border-radius:14px 0 0 0}
+#capFrame::after{right:-2px;bottom:-2px;border-left:0;border-top:0;border-radius:0 0 14px 0}
+.camHint{position:absolute;left:0;right:0;top:4%;text-align:center;color:#fff;font-size:19px;font-weight:700;line-height:2;text-shadow:0 1px 8px rgba(0,0,0,.75);pointer-events:none;z-index:7}
+.camTorch{position:absolute;left:0;right:0;top:70%;text-align:center;z-index:7;color:#fff;background:transparent;border:0;font-size:15px;line-height:1.9;text-shadow:0 1px 6px rgba(0,0,0,.75)}
 .camModes{position:absolute;left:50%;transform:translateX(-50%);bottom:132px;z-index:8;display:flex;background:rgba(0,0,0,.55);border-radius:99px;padding:4px;gap:2px}
 .camModes button{border:0;background:transparent;color:#ddd;padding:8px 20px;border-radius:99px;font-size:15px;font-weight:700;white-space:nowrap}
 .camModes button.active{background:#fff;color:#111}
@@ -103,13 +109,14 @@ footer button.active{color:#4ade80;font-weight:800}
 </style>
 </head>
 <body>
-<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v4.8</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
+<header><div class="top"><div class="logo">题</div><h1>拍照搜题<small>离线题库优先 · 联网 AI 兜底 · v4.9</small></h1><span class="pill on" id="netPill">● 在线</span></div></header>
 <main>
 <!-- ============ 搜题页 ============ -->
 <section id="page-search">
 <div class="card">
 <div class="cam" id="camBox">
 <video id="video" playsinline muted autoplay class="hidden"></video>
+<div id="capFrame" class="hidden"><span>把题目放进框里</span></div>
 <img id="previewImg" class="hidden" alt="已拍题目">
 <div class="cam-start" id="camStartHint">📷 点这里打开相机</div>
 <div id="zoomBox" class="hidden"><span>这道题 · 点图片看原图</span></div>
@@ -480,17 +487,32 @@ function netState(){const on=navigator.onLine;const p=$("#netPill");p.textConten
 addEventListener("online",netState);addEventListener("offline",netState);netState();
 /* ================= 相机 ================= */
 let stream=null, torchOn=false, lastBlob=null;
-async function startCam(opts){const silent=opts&&opts.silent;try{if(stream)return true;stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment",width:{ideal:1920},height:{ideal:1440}},audio:false});const v=$("#video");v.srcObject=stream;v.classList.remove("hidden");$("#previewImg").classList.add("hidden");$("#btnRetake").classList.add("hidden");$("#camError").classList.add("hidden");$("#camStartHint").classList.add("hidden");await v.play();return true}catch(e){stream=null;$("#camError").classList.remove("hidden");$("#camStartHint").classList.remove("hidden");if(!silent){toast("相机打不开：请用 HTTPS 打开并允许相机权限")}return false}}
-function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$("#video").classList.add("hidden")}
-async function retake(){clearPhotoZoom();const v=$("#video");$("#previewImg").classList.add("hidden");$("#btnRetake").classList.add("hidden");v.classList.remove("hidden");if(!stream)await startCam();else await v.play();openCamOverlay()}
+async function startCam(opts){const silent=opts&&opts.silent;try{if(stream)return true;stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment",width:{ideal:1920},height:{ideal:1440}},audio:false});const v=$("#video");v.srcObject=stream;v.classList.remove("hidden");updateCapFrame();$("#previewImg").classList.add("hidden");$("#btnRetake").classList.add("hidden");$("#camError").classList.add("hidden");$("#camStartHint").classList.add("hidden");await v.play();return true}catch(e){stream=null;$("#camError").classList.remove("hidden");$("#camStartHint").classList.remove("hidden");if(!silent){toast("相机打不开：请用 HTTPS 打开并允许相机权限")}return false}}
+function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$("#video").classList.add("hidden");$("#capFrame").classList.add("hidden")}
+async function retake(){clearPhotoZoom();const v=$("#video");$("#previewImg").classList.add("hidden");$("#btnRetake").classList.add("hidden");v.classList.remove("hidden");if(!stream)await startCam();else{await v.play();updateCapFrame()}openCamOverlay()}
 $("#btnRetake").onclick=retake;$("#previewImg").onclick=()=>togglePhotoZoom();$("#camError").onclick=()=>startCam();
 $("#btnGallery").onclick=()=>$("#filePhoto").click();
 async function toggleTorch(){if(!stream)return toast("请先开启相机");const tr=stream.getVideoTracks()[0];try{const cap=tr.getCapabilities();if(!cap.torch)return toast("这台手机不支持手电筒");torchOn=!torchOn;await tr.applyConstraints({advanced:[{torch:torchOn}]});toast(torchOn?"手电筒已开":"手电筒已关")}catch(e){toast("手电筒不可用")}}
 $("#btnTorch").onclick=toggleTorch;
-// 把取景框在画面里的位置换算成视频像素（预览是 object-fit:cover），拍照只截框里的部分
+// v4.9: 把拍照框在画面里的位置换算成视频像素（预览是 object-fit:cover），
+// 拍照只截框里的部分。框比整屏小，题目在照片里自然变大；拍多题时不裁（要拍整张）。
+function frameToVideoRect(){
+const v=$("#video"),f=$("#capFrame");
+if(!v||!f||f.classList.contains("hidden"))return null;
+const vr=v.getBoundingClientRect(),fr=f.getBoundingClientRect();
+const fw=v.videoWidth,fh=v.videoHeight;
+if(!fw||!fh||!vr.width||!vr.height)return null;
+const s=Math.max(vr.width/fw,vr.height/fh);
+const ox=(vr.width-fw*s)/2,oy=(vr.height-fh*s)/2;
+let x=(fr.left-vr.left-ox)/s,y=(fr.top-vr.top-oy)/s,w=fr.width/s,h=fr.height/s;
+x=Math.max(0,Math.min(fw-1,x));y=Math.max(0,Math.min(fh-1,y));
+w=Math.max(1,Math.min(fw-x,w));h=Math.max(1,Math.min(fh-y,h));
+return{x:Math.round(x),y:Math.round(y),w:Math.round(w),h:Math.round(h)};
+}
+function updateCapFrame(){const f=$("#capFrame");if(!f)return;const show=!!stream&&shootMode==="single"&&!$("#video").classList.contains("hidden");f.classList.toggle("hidden",!show)}
 let busy=false;
-function snap(){const v=$("#video");if(busy)return;if(!v.srcObject||v.readyState<2){toast("相机还没打开，正在帮你开…");startCam();return}busy=true;const sh=$("#btnShutter");sh.disabled=true;const c=document.createElement("canvas");const fw=v.videoWidth, fh=v.videoHeight;const ctx=c.getContext("2d");c.width=fw;c.height=fh;ctx.drawImage(v,0,0);c.toBlob(b=>{lastBlob=b;closeCamOverlay();showPreview(b);$("#btnRetake").classList.remove("hidden");const rb=$("#resultBox");rb.innerHTML='<div class="card"><h2>正在识别题目…</h2><p class="muted">已拍照，正在识别整张照片，识别完会自动搜题，不用再点。</p><div class="progress"><i style="width:30%"></i></div></div>';rb.scrollIntoView({behavior:"smooth"});runOCR(b).finally(()=>{busy=false;sh.disabled=false})},"image/jpeg",0.92)}
-function showPreview(blob){clearPhotoZoom();const url=URL.createObjectURL(blob);const img=$("#previewImg");img.src=url;img.classList.remove("hidden");$("#video").classList.add("hidden");$("#camStartHint").classList.add("hidden")}
+function snap(){const v=$("#video");if(busy)return;if(!v.srcObject||v.readyState<2){toast("相机还没打开，正在帮你开…");startCam();return}busy=true;const sh=$("#btnShutter");sh.disabled=true;const c=document.createElement("canvas");const fw=v.videoWidth, fh=v.videoHeight;const ctx=c.getContext("2d");const fr=shootMode==="single"?frameToVideoRect():null;if(fr){c.width=fr.w;c.height=fr.h;ctx.drawImage(v,fr.x,fr.y,fr.w,fr.h,0,0,fr.w,fr.h)}else{c.width=fw;c.height=fh;ctx.drawImage(v,0,0)}c.toBlob(b=>{lastBlob=b;closeCamOverlay();showPreview(b);$("#btnRetake").classList.remove("hidden");const rb=$("#resultBox");rb.innerHTML='<div class="card"><h2>正在识别题目…</h2><p class="muted">已拍照，正在识别整张照片，识别完会自动搜题，不用再点。</p><div class="progress"><i style="width:30%"></i></div></div>';rb.scrollIntoView({behavior:"smooth"});runOCR(b).finally(()=>{busy=false;sh.disabled=false})},"image/jpeg",0.92)}
+function showPreview(blob){clearPhotoZoom();const url=URL.createObjectURL(blob);const img=$("#previewImg");img.src=url;img.classList.remove("hidden");$("#video").classList.add("hidden");$("#capFrame").classList.add("hidden");$("#camStartHint").classList.add("hidden")}
 $("#btnShutter").onclick=snap;
 $("#filePhoto").onchange=e=>{const f=e.target.files[0];if(!f)return;lastBlob=f;closeCamOverlay();showPreview(f);runOCR(f);e.target.value=""};
 // v4.0: 全屏拍照界面——点相机区进全屏，拍完自动回卡片；拍单题整张当一题，拍多题按题号拆分。
@@ -508,7 +530,7 @@ $("#btnShutter2").onclick=()=>snap();
 $("#btnAlbum2").onclick=()=>$("#filePhoto").click();
 $("#btnTorch2").onclick=toggleTorch;
 $("#btnFloatSearch").onclick=()=>{closeCamOverlay();const t=$("#ocrText");t.scrollIntoView({behavior:"smooth",block:"center"});t.focus()};
-document.querySelectorAll("#camModes button").forEach(b=>b.onclick=()=>{shootMode=b.dataset.shoot;document.querySelectorAll("#camModes button").forEach(x=>x.classList.toggle("active",x===b))});
+document.querySelectorAll("#camModes button").forEach(b=>b.onclick=()=>{shootMode=b.dataset.shoot;document.querySelectorAll("#camModes button").forEach(x=>x.classList.toggle("active",x===b));updateCapFrame()});
 /* ================= OCR（Tesseract.js，本地跑） ================= */
 let workerP=null;
 function getWorker(){if(!workerP){workerP=(async()=>{const w=await Tesseract.createWorker("chi_sim+eng",1,{logger:m=>{if(m.status==="recognizing text"){const p=Math.round(m.progress*100);$("#ocrProg").style.width=p+"%";$("#ocrStatus").textContent="识别中 "+p+"%…"}else if(m.status) $("#ocrStatus").textContent="加载识别模型："+m.status+" "+(m.progress?Math.round(m.progress*100)+"%":"")}});await w.setParameters({tessedit_pageseg_mode:"6"});return w})()}return workerP}
